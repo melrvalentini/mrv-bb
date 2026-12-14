@@ -18,7 +18,7 @@
 html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
-.top{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
+.top{position:relative;z-index:20;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
 .brand{font-weight:700;font-size:16px;margin-right:6px;white-space:nowrap;display:flex;align-items:center;gap:9px}
 .brand img{height:30px;width:auto}
 .login .lg{height:84px;width:auto;display:block;margin:0 0 18px}
@@ -36,8 +36,21 @@ button{cursor:pointer}
 .status{font-size:12px;color:var(--mut);white-space:nowrap}
 .status.err{color:var(--warn)}
 .count{font-size:12px;color:var(--mut);padding:8px 14px 0}
+/* layout: header, batch chips, content, bottom bar (phone) */
+body:not(.out){display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.bchips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px 2px}
+.bchip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 13px;min-height:34px;font-weight:600;font-size:14px;white-space:nowrap}
+.bchip span{color:var(--mut);font-weight:500;margin-left:2px}
+.bchip[aria-pressed=true]{background:var(--text);border-color:var(--text);color:#fff}
+.bchip[aria-pressed=true] span{color:#cfd2d8}
+body[data-tab=batches] .bchips,body[data-tab=batches] #q{display:none}
+body[data-tab=batches] .gridwrap,body[data-tab=batches] .list{display:none}
+.bw{display:none;overflow:auto;flex:1;min-height:0}
+body[data-tab=batches] .bw{display:block}
+.nav{display:none}
 /* grid */
-.gridwrap{overflow:auto;height:calc(100vh - 92px);height:calc(100dvh - 92px)}
+.gridwrap{overflow:auto;flex:1;min-height:0}
 table.grid{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13px}
 .grid th,.grid td{border-bottom:1px solid var(--line2);border-right:1px solid var(--line2);padding:7px 9px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;text-align:left;vertical-align:middle}
 .grid th{position:sticky;top:0;background:var(--soft);font-weight:600;color:#3b3f46;z-index:2;cursor:pointer;user-select:none;border-bottom:1px solid var(--line)}
@@ -111,34 +124,52 @@ table.grid{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13
 .lerr{color:var(--warn);min-height:20px;margin-top:10px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d1f23;color:#fff;padding:9px 14px;border-radius:8px;font-size:13px;z-index:60;display:none}
 .toast.on{display:block}
-body.out .top,body.out main{display:none}
+body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
 @media (max-width:760px){
  .top{flex-wrap:wrap;gap:8px}
+ .top .tabs{display:none}
+ .bchips{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:8px 12px 4px;scrollbar-width:none}
+ .bchips::-webkit-scrollbar{display:none}
+ .bchip{min-height:38px;font-size:15px;padding:6px 14px}
+ main{overflow:auto;-webkit-overflow-scrolling:touch}
+ .bw{overflow:visible;flex:none}
+ .nav{display:flex;border-top:1px solid var(--line);background:#fff;padding-bottom:env(safe-area-inset-bottom)}
+ .nav button{flex:1;border:0;background:none;padding:8px 0 7px;font-size:11px;font-weight:600;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px}
+ .nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ .nav button.on{color:var(--acc)}
+ .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
  .search{order:5;max-width:none;flex-basis:100%}
  .brand{font-size:15px}
- .gridwrap{display:none}
- .list{display:block}
+ .gridwrap,body[data-tab] .gridwrap{display:none}
+ .list{display:block;flex:none}
  .panel{width:100%;border-left:0}
  .hide-s{display:none}
- .menu{top:auto;bottom:12px;left:12px;right:12px}
+ .menu{top:auto;bottom:calc(70px + env(safe-area-inset-bottom));left:12px;right:12px}
 }
 </style>
 </head>
 <body class="out">
 <div class="top">
  <span class="brand"><img src="icons/logo.png" alt="" width="16" height="40">Brandbucket</span>
- <div class="tabs" role="tablist"><button id="t_orders" class="on" role="tab">Orders</button><button id="t_clients" role="tab">Clients</button></div>
+ <div class="tabs" role="tablist"><button data-tab="items" class="on" role="tab">Items</button><button data-tab="clients" role="tab">Clients</button><button data-tab="batches" role="tab">Batches</button></div>
  <input id="q" class="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off">
  <span class="sp hide-s"></span>
  <span id="st" class="status hide-s"></span>
- <button id="newb" class="btn pri">+ New</button>
+ <button id="newb" class="btn pri">+ New item</button>
  <button id="menub" class="ico" aria-label="Menu">⋯</button>
 </div>
-<main>
+<div class="bchips" id="bchips" aria-label="Batches"></div>
+<main id="main">
  <div id="cnt" class="count"></div>
  <div class="gridwrap" id="gw"></div>
  <div class="list" id="lw"></div>
+ <div class="bw" id="bw"></div>
 </main>
+<nav class="nav" aria-label="Sections">
+ <button data-tab="items" class="on"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>Items</button>
+ <button data-tab="clients"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg>Clients</button>
+ <button data-tab="batches"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="5" rx="1.5"/><rect x="4" y="11" width="16" height="4" rx="1.5"/><rect x="4" y="17" width="16" height="3" rx="1.5"/></svg>Batches</button>
+</nav>
 <div class="veil" id="veil"></div>
 <aside class="panel" id="panel" aria-label="Record"></aside>
 <div class="menu" id="menu"></div>

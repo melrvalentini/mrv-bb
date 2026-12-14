@@ -1,4 +1,4 @@
-/* Brandbucket: clients and orders, on Supabase (tables bb_clients, bb_orders). */
+/* Brandbucket: items, clients and batches, on Supabase (tables bb_orders, bb_clients, bb_batches). */
 'use strict';
 const CFG={url:'https://tawsbbdlmzkigeusooiz.supabase.co',key:'sb_publishable_G62USD8x2PigApioMKbbTQ_nqYrnucH'};
 const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'bb.auth'}});
@@ -16,9 +16,10 @@ const dfmt=d=>{if(!d)return'';const[y,m,dd]=d.split('-');return `${+dd}/${+m}/${
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const APX_RATE=18; // Airtable formula: Apx profit = Profit / (Sold / 18)
 
-let CL=[],OR=[],CMAP=new Map(),OMAP=new Map(),AGG=new Map();
-let TAB=localStorage.getItem('bb.tab')||'orders',Q='',SORT={orders:{k:'order_no',d:-1},clients:{k:'client_no',d:-1}},LIMIT=300;
-let CUTOFF=+(localStorage.getItem('bb.cutoff')||2297);
+let CL=[],OR=[],BT=[],CMAP=new Map(),OMAP=new Map(),BMAP=new Map(),AGG=new Map(),OB=new Map(),BSTAT=new Map(),NEWC=new Set();
+let TAB=localStorage.getItem('bb.tab')||'items';if(TAB==='orders')TAB='items';if(!['items','clients','batches'].includes(TAB))TAB='items';
+let Q='',SORT={items:{k:'order_no',d:-1},clients:{k:'client_no',d:-1}},LIMIT=300;
+let BSEL=localStorage.getItem('bb.batch')||''; // '' = newest batch, 'all', 'early' (before the first batch) or a batch id
 let EMAIL='',LOADED=false,LASTLOAD=0;
 
 function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),ms||2600)}
@@ -33,17 +34,29 @@ async function fetchAll(table,order){
 }
 async function load(quiet){
  if(!quiet)status('Loading…');
- try{const[c,o]=await Promise.all([fetchAll('bb_clients','client_no'),fetchAll('bb_orders','order_no')]);CL=c;OR=o;index();LOADED=true;LASTLOAD=Date.now();status('');render();refreshPanel()}
+ try{const[c,o,b]=await Promise.all([fetchAll('bb_clients','client_no'),fetchAll('bb_orders','order_no'),fetchAll('bb_batches','start_order_no')]);CL=c;OR=o;BT=b;index();LOADED=true;LASTLOAD=Date.now();status('');render();refreshPanel()}
  catch(e){status('Could not load: '+(e.message||e),true)}
 }
+/* batches: a batch holds its first item and every newer item, up to the item before the next batch starts */
+const batchOf=no=>{let b=null;for(const x of BT){if(x.start_order_no<=no)b=x;else break}return b};
+const newestBatch=()=>BT.length?BT[BT.length-1]:null;
+function selKey(){if(BSEL==='all'||BSEL==='early')return BSEL;if(BSEL&&BMAP.has(BSEL))return BSEL;const n=newestBatch();return n?n.id:'all'}
+const inSel=o=>{const k=selKey();if(k==='all')return true;const b=OB.get(o.id);return k==='early'?!b:(b&&b.id===k)};
+const selName=()=>{const k=selKey();return k==='all'?'all batches':k==='early'?'Earlier':BMAP.get(k).name};
+const endOf=b=>{const i=BT.indexOf(b);return i>=0&&i<BT.length-1?BT[i+1].start_order_no-1:null};
 function index(){
- CMAP=new Map(CL.map(c=>[c.id,c]));OMAP=new Map(OR.map(o=>[o.id,o]));AGG=new Map();
- for(const c of CL)AGG.set(c.id,{orders:[],rem:0,remE:0,paid:0,profit:0,since:0,sinceE:0});
- for(const o of OR)for(const cid of [o.client_id,o.client2_id]){if(!cid)continue;const a=AGG.get(cid);if(!a)continue;
-  a.orders.push(o);a.rem+=+o.remain_egp||0;a.remE+=+o.remain_eur||0;a.paid+=+o.paid_eur||0;a.profit+=+o.profit_eur||0;if(o.order_no>=CUTOFF){a.since+=+o.remain_egp||0;a.sinceE+=+o.remain_eur||0}}
+ BT.sort((a,b)=>a.start_order_no-b.start_order_no);
+ CMAP=new Map(CL.map(c=>[c.id,c]));OMAP=new Map(OR.map(o=>[o.id,o]));BMAP=new Map(BT.map(b=>[b.id,b]));AGG=new Map();OB=new Map();BSTAT=new Map();
+ const st=k=>{if(!BSTAT.has(k))BSTAT.set(k,{n:0,sold:0,profit:0,rem:0,remE:0,first:null,last:null,d1:null,d2:null});return BSTAT.get(k)};
+ for(const o of OR){const b=batchOf(o.order_no);OB.set(o.id,b);for(const k of ['all',b?b.id:'early']){const s=st(k);s.n++;s.sold+=+o.sold_egp||0;s.profit+=+o.profit_eur||0;s.rem+=+o.remain_egp||0;s.remE+=+o.remain_eur||0;
+  if(s.first==null||o.order_no<s.first)s.first=o.order_no;if(s.last==null||o.order_no>s.last)s.last=o.order_no;const d=o.created_on;if(d){if(!s.d1||d<s.d1)s.d1=d;if(!s.d2||d>s.d2)s.d2=d}}}
+ for(const c of CL)AGG.set(c.id,{orders:[],rem:0,remE:0,paid:0,profit:0,since:0,sinceE:0,inb:0});
+ for(const o of OR){const sel=inSel(o);for(const cid of [o.client_id,o.client2_id]){if(!cid)continue;const a=AGG.get(cid);if(!a)continue;
+  a.orders.push(o);a.rem+=+o.remain_egp||0;a.remE+=+o.remain_eur||0;a.paid+=+o.paid_eur||0;a.profit+=+o.profit_eur||0;if(sel){a.inb++;a.since+=+o.remain_egp||0;a.sinceE+=+o.remain_eur||0}}}
  for(const a of AGG.values())a.orders.sort((x,y)=>y.order_no-x.order_no);
 }
-const agg=id=>AGG.get(id)||{orders:[],rem:0,remE:0,paid:0,profit:0,since:0,sinceE:0};
+const bstat=k=>BSTAT.get(k)||{n:0,sold:0,profit:0,rem:0,remE:0,first:null,last:null,d1:null,d2:null};
+const agg=id=>AGG.get(id)||{orders:[],rem:0,remE:0,paid:0,profit:0,since:0,sinceE:0,inb:0};
 const cname=id=>{const c=CMAP.get(id);return c?(c.name||'(no name)'):''};
 const clientsOf=o=>[o.client_id,o.client2_id].filter(Boolean);
 const apx=o=>(+o.sold_egp>0&&o.profit_eur!=null)?Math.round(+o.profit_eur*APX_RATE/+o.sold_egp*100)+'%':'';
@@ -51,8 +64,10 @@ const desc=o=>{const a=[o.color,o.brand,o.item].filter(x=>x&&String(x).trim()).m
 const odate=o=>o.date_should_be||o.created_on;
 
 /* ---------- list views ---------- */
+const bname=o=>{const b=OB.get(o.id);return b?b.name:'Earlier'};
 const OCOLS=[
- ['order_no','Order #',o=>esc(o.order_no),'n'],
+ ['order_no','Item #',o=>esc(o.order_no),'n'],
+ ['batch','Batch',o=>esc(bname(o))],
  ['brand','Brand',o=>o.brand?`<span class="chip">${esc(o.brand)}</span>`:''],
  ['item','Item',o=>esc(o.item)],
  ['color','Color',o=>o.color?`<span class="chip c">${esc(o.color)}</span>`:''],
@@ -78,39 +93,57 @@ const CCOLS=()=>[
  ['handle','@',c=>esc(c.handle)],
  ['address','Address',c=>esc(c.address)],
  ['phone','Phone',c=>esc(c.phone)],
- ['since',`Remain EGP from #${CUTOFF}`,c=>{const v=agg(c.id).since;return v?`<span class="due">${egp(v)}</span>`:'EG£ 0'},'n'],
- ['sinceE',`Remain € from #${CUTOFF}`,c=>{const v=agg(c.id).sinceE;return v?`<span class="due">${eur0(v)}</span>`:'€0'},'n'],
+ ['since',`Remain EGP · ${selName()}`,c=>{const v=agg(c.id).since;return v?`<span class="due">${egp(v)}</span>`:'EG£ 0'},'n'],
+ ['sinceE',`Remain € · ${selName()}`,c=>{const v=agg(c.id).sinceE;return v?`<span class="due">${eur0(v)}</span>`:'€0'},'n'],
  ['other_contacts','Other contacts',c=>esc(c.other_contacts)],
- ['items','Items link',c=>agg(c.id).orders.slice(0,6).map(o=>`<span class="chip c">${o.order_no}</span>`).join('')+(agg(c.id).orders.length>6?'…':'')],
+ ['items','Items',c=>agg(c.id).orders.slice(0,6).map(o=>`<span class="chip c">${o.order_no}</span>`).join('')+(agg(c.id).orders.length>6?'…':'')],
  ['rem','Remaining from items TOTAL',c=>{const v=agg(c.id).rem;return v?`<span class="due">${egp(v)}</span>`:'EG£ 0'},'n'],
  ['paid','Total paid',c=>eur0(agg(c.id).paid),'n'],
  ['profit','Total profit',c=>eur0(agg(c.id).profit),'n'],
  ['field12','Field 12',c=>esc(c.field12)]
 ];
 function sortVal(r,k){
- if(TAB==='orders'){if(k==='client')return low(clientsOf(r).map(cname).join(','));if(k==='apx')return +(apx(r).replace('%',''))||-1e9;if(k==='date')return odate(r)||'';if(k==='description')return low(desc(r))}
+ if(TAB==='items'){if(k==='batch'){const b=OB.get(r.id);return b?b.start_order_no:0}if(k==='client')return low(clientsOf(r).map(cname).join(','));if(k==='apx')return +(apx(r).replace('%',''))||-1e9;if(k==='date')return odate(r)||'';if(k==='description')return low(desc(r))}
  else{if(['since','sinceE','rem','paid','profit'].includes(k))return agg(r.id)[k];if(k==='items')return agg(r.id).orders.length}
  const v=r[k];if(v==null||v==='')return null;return typeof v==='string'?low(v):(typeof v==='boolean'?+v:+v);
 }
 function rows(){
  const q=Q.trim().toLowerCase(),qd=digits(Q),hash=q.match(/^#(\d+)$/);
- let rs=TAB==='orders'?OR:CL;
+ let rs=TAB==='items'?OR.filter(inSel):CL.filter(c=>selKey()==='all'||agg(c.id).inb>0||NEWC.has(c.id));
  if(q){
-  if(TAB==='orders')rs=rs.filter(o=>hash?String(o.order_no)===hash[1]:(String(o.order_no).includes(q)||low(desc(o)).includes(q)||low(o.notes).includes(q)||low(o.pickup).includes(q)||clientsOf(o).some(id=>{const c=CMAP.get(id);return c&&(low(c.handle).includes(q)||(qd.length>=4&&digits(c.phone).includes(qd))||('#'+c.client_no)===q)})));
+  if(TAB==='items')rs=rs.filter(o=>hash?String(o.order_no)===hash[1]:(String(o.order_no).includes(q)||low(desc(o)).includes(q)||low(o.notes).includes(q)||low(o.pickup).includes(q)||clientsOf(o).some(id=>{const c=CMAP.get(id);return c&&(low(c.handle).includes(q)||(qd.length>=4&&digits(c.phone).includes(qd))||('#'+c.client_no)===q)})));
   else rs=rs.filter(c=>hash?String(c.client_no)===hash[1]:(low(c.name).includes(q)||low(c.handle).includes(q)||low(c.address).includes(q)||low(c.other_contacts).includes(q)||(qd.length>=4&&digits(c.phone).includes(qd))));
  }
  const s=SORT[TAB];
  return rs.slice().sort((a,b)=>{const x=sortVal(a,s.k),y=sortVal(b,s.k);if(x===y)return 0;if(x==null)return 1;if(y==null)return -1;return(x<y?-1:1)*s.d});
 }
+function chips(){
+ const k=selKey(),c=(id,label,n)=>`<button class="bchip" data-bsel="${id}" aria-pressed="${k===id}">${esc(label)} <span>${n}</span></button>`;
+ let h=c('all','All',bstat('all').n);
+ for(const b of BT.slice().reverse())h+=c(b.id,b.name,bstat(b.id).n);
+ if(bstat('early').n)h+=c('early','Earlier',bstat('early').n);
+ return h;
+}
 function render(){
+ for(const t of ['items','clients','batches'])for(const el of document.querySelectorAll(`[data-tab="${t}"]`)){el.classList.toggle('on',TAB===t);el.setAttribute('aria-selected',TAB===t)}
+ document.body.dataset.tab=TAB;
+ $('newb').textContent=TAB==='items'?'+ New item':TAB==='clients'?'+ New client':'+ New batch';
  if(!LOADED)return;
- $('t_orders').classList.toggle('on',TAB==='orders');$('t_clients').classList.toggle('on',TAB==='clients');
- $('newb').textContent=TAB==='orders'?'+ New order':'+ New client';
- const rs=rows(),cols=TAB==='orders'?OCOLS:CCOLS(),s=SORT[TAB],shown=rs.slice(0,LIMIT);
- $('cnt').textContent=`${rs.length} ${TAB==='orders'?'order':'client'}${rs.length===1?'':'s'}${Q?' found':''}`;
+ $('bchips').innerHTML=chips();
+ if(TAB==='batches'){renderBatches();return}
+ const rs=rows(),cols=TAB==='items'?OCOLS:CCOLS(),s=SORT[TAB],shown=rs.slice(0,LIMIT);
+ const where=selKey()==='all'?'':` in ${selName()}`;
+ $('cnt').innerHTML=`${rs.length} ${TAB==='items'?'item':'client'}${rs.length===1?'':'s'}${Q?' found':''}${esc(where)}${Q&&selKey()!=='all'?` · <button class="lnk" data-bsel="all">Search all batches</button>`:''}`;
  const more=rs.length>LIMIT?`<button class="btn more" data-more="1">Show ${Math.min(300,rs.length-LIMIT)} more</button>`:'';
  $('gw').innerHTML=`<table class="grid"><thead><tr>${cols.map((c,i)=>`<th data-sort="${c[0]}" class="${c[3]||''} ${i===0?'first':''}">${esc(c[1])}${s.k===c[0]?`<span class="ar">${s.d>0?'↑':'↓'}</span>`:''}</th>`).join('')}</tr></thead><tbody>${shown.map(r=>`<tr data-open="${r.id}">${cols.map((c,i)=>`<td class="${c[3]||''} ${i===0?'first':''}">${c[2](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more}`;
- $('lw').innerHTML=shown.map(r=>TAB==='orders'?orderCard(r):clientCard(r)).join('')+more;
+ $('lw').innerHTML=shown.map(r=>TAB==='items'?orderCard(r):clientCard(r)).join('')+more;
+}
+function renderBatches(){
+ $('cnt').textContent=`${BT.length} batch${BT.length===1?'':'es'} · a batch starts at its first item and ends at the item before the next batch`;
+ const list=BT.slice().reverse().map(b=>[b.id,b.name,b.start_order_no,endOf(b)]);
+ if(bstat('early').n)list.push(['early','Earlier',bstat('early').first,BT.length?BT[0].start_order_no-1:null]);
+ const h=list.map(([id,name,a,z])=>{const s=bstat(id);return `<div class="card" ${id==='early'?'data-bshow="early"':`data-bopen="${id}"`}><div class="m"><div class="t">${esc(name)} <span class="idn">#${a} to ${z==null?'now':'#'+z}</span></div><div class="s">${s.n} item${s.n===1?'':'s'}${s.d1?` · ${dfmt(s.d1)} to ${dfmt(s.d2)}`:''}</div></div><div class="r">${egp(s.sold)||'EG£ 0'}<div class="note">Profit ${eur0(s.profit)}</div>${s.rem?`<div class="due">${egp(s.rem)}</div>`:''}</div></div>`}).join('')||'<div class="note" style="padding:14px">No batches yet.</div>';
+ $('gw').innerHTML='';$('lw').innerHTML='';$('bw').innerHTML=h;
 }
 function orderCard(o){
  const rem=+o.remain_egp?`<div class="due">${egp(o.remain_egp)}</div>`:'',remE=+o.remain_eur?`<div class="due">${eur(o.remain_eur)}</div>`:'';
@@ -119,15 +152,19 @@ function orderCard(o){
 }
 function clientCard(c){
  const a=agg(c.id);
- return `<div class="card" data-open="${c.id}"><div class="m"><div class="t">${esc(c.name||'(no name)')} <span class="idn">#${c.client_no}</span></div><div class="s">${esc([c.phone,c.handle].filter(Boolean).join(' · ')||'No phone')} · ${a.orders.length} order${a.orders.length===1?'':'s'}</div></div><div class="r">${a.rem?`<div class="due">${egp(a.rem)}</div>`:''}${a.remE?`<div class="due">${eur0(a.remE)}</div>`:''}</div></div>`;
+ return `<div class="card" data-open="${c.id}"><div class="m"><div class="t">${esc(c.name||'(no name)')} <span class="idn">#${c.client_no}</span></div><div class="s">${esc([c.phone,c.handle].filter(Boolean).join(' · ')||'No phone')} · ${a.orders.length} item${a.orders.length===1?'':'s'}</div></div><div class="r">${a.since?`<div class="due">${egp(a.since)}</div>`:''}${a.sinceE?`<div class="due">${eur0(a.sinceE)}</div>`:''}</div></div>`;
 }
 document.querySelector('main').addEventListener('click',e=>{
  const th=e.target.closest('[data-sort]');if(th){const k=th.dataset.sort,s=SORT[TAB];if(s.k===k)s.d=-s.d;else{s.k=k;s.d=1}render();return}
  if(e.target.closest('[data-more]')){LIMIT+=300;render();return}
- const r=e.target.closest('[data-open]');if(r){STACK=[];openRec(TAB==='orders'?'o':'c',r.dataset.open)}
+ const bo=e.target.closest('[data-bopen]');if(bo){STACK=[];openRec('b',bo.dataset.bopen);return}
+ const bs=e.target.closest('[data-bshow]');if(bs){setBatch(bs.dataset.bshow);setTab('items');return}
+ const r=e.target.closest('[data-open]');if(r){STACK=[];openRec(TAB==='items'?'o':'c',r.dataset.open)}
 });
-function setTab(t){TAB=t;localStorage.setItem('bb.tab',t);LIMIT=300;$('q').value='';Q='';render();$('gw').scrollTop=0;window.scrollTo(0,0)}
-$('t_orders').onclick=()=>setTab('orders');$('t_clients').onclick=()=>setTab('clients');
+function setBatch(k){BSEL=k;localStorage.setItem('bb.batch',k);LIMIT=300;index();render();refreshPanel();$('gw').scrollTop=0;$('main').scrollTop=0}
+document.addEventListener('click',e=>{const c=e.target.closest('[data-bsel]');if(c)setBatch(c.dataset.bsel)});
+function setTab(t){TAB=t;localStorage.setItem('bb.tab',t);LIMIT=300;$('q').value='';Q='';$('bw').innerHTML='';render();$('gw').scrollTop=0;$('main').scrollTop=0;window.scrollTo(0,0)}
+for(const el of document.querySelectorAll('[data-tab]'))el.addEventListener('click',()=>setTab(el.dataset.tab));
 let qT;$('q').addEventListener('input',e=>{clearTimeout(qT);qT=setTimeout(()=>{Q=e.target.value;LIMIT=300;render()},120)});
 
 /* ---------- record panel ---------- */
@@ -138,7 +175,7 @@ function openRec(kind,id,push){
 }
 function closePanel(){const a=document.activeElement;if(a&&a.blur)a.blur();setTimeout(()=>{CUR=null;STACK=[];$('panel').classList.remove('on');$('veil').classList.remove('on');$('panel').innerHTML=''},0)}
 function back(){const a=document.activeElement;if(a&&a.blur)a.blur();setTimeout(()=>{CUR=STACK.pop()||null;if(CUR)drawPanel();else closePanel()},0)}
-function refreshPanel(){if(!CUR)return;const ok=CUR.kind==='o'?OMAP.has(CUR.id):CMAP.has(CUR.id);if(!ok){closePanel();return}const a=document.activeElement;if(a&&$('panel').contains(a)&&/INPUT|TEXTAREA/.test(a.tagName))return;const st=$('panel').querySelector('.pbody');const y=st?st.scrollTop:0;drawPanel();const nb=$('panel').querySelector('.pbody');if(nb)nb.scrollTop=y}
+function refreshPanel(){if(!CUR)return;const ok=(CUR.kind==='o'?OMAP:CUR.kind==='b'?BMAP:CMAP).has(CUR.id);if(!ok){closePanel();return}const a=document.activeElement;if(a&&$('panel').contains(a)&&/INPUT|TEXTAREA/.test(a.tagName))return;const st=$('panel').querySelector('.pbody');const y=st?st.scrollTop:0;drawPanel();const nb=$('panel').querySelector('.pbody');if(nb)nb.scrollTop=y}
 $('veil').onclick=closePanel;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('menu').classList.contains('on'))closeMenu();else if(CUR)closePanel()}});
 
@@ -153,9 +190,9 @@ function drawPanel(){
  const backB=STACK.length?`<button class="ico" id="p_back" aria-label="Back">‹</button>`:'';
  if(CUR.kind==='o'){
   const o=OMAP.get(CUR.id);if(!o){closePanel();return}
-  P.innerHTML=`<div class="phead">${backB}<div class="ttl">Order ${esc(o.order_no)}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
+  P.innerHTML=`<div class="phead">${backB}<div class="ttl">Item ${esc(o.order_no)}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
   <div class="pbody">
-   ${fld('Order number',inp('order_no',o.order_no,'number','inputmode="numeric"'))}
+   <div class="row2">${fld('Item number',inp('order_no',o.order_no,'number','inputmode="numeric"'))}${fld('Batch',`<div class="ro" id="obatch">${esc(bname(o))}</div>`)}</div>
    ${fld('Brand',inp('brand',o.brand,'text','list="dl_brand" autocomplete="off"'))}
    ${fld('Item',inp('item',o.item))}
    ${fld('Color',inp('color',o.color,'text','list="dl_color" autocomplete="off"'))}
@@ -172,15 +209,32 @@ function drawPanel(){
    <div class="row2">${fld('Created on',inp('created_on',o.created_on,'date'))}${fld('Date should be',inp('date_should_be',o.date_should_be,'date'))}</div>
    ${datalist('dl_brand','brand')}${datalist('dl_color','color')}${datalist('dl_pickup','pickup')}
   </div>
-  <div class="pfoot"><button class="btn warn" id="p_del">Delete order</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
+  <div class="pfoot"><button class="btn warn" id="p_del">Delete item</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
+ }else if(CUR.kind==='b'){
+  const b=BMAP.get(CUR.id);if(!b){closePanel();return}const s=bstat(b.id),z=endOf(b);
+  P.innerHTML=`<div class="phead">${backB}<div class="ttl">Batch ${esc(b.name)}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
+  <div class="pbody">
+   ${fld('Name',inp('name',b.name,'text','autocapitalize="characters" autocomplete="off"'))}
+   ${fld('First item #',inp('start_order_no',b.start_order_no,'number','inputmode="numeric"'))}
+   <p class="note">Ends ${z==null?'with the newest item, until you start a new batch':`at item #${z}, the item before the next batch`}.</p>
+   <div class="sum">
+    <div><div class="k">Items</div><div class="v">${s.n}</div></div>
+    <div><div class="k">Sold</div><div class="v">${egp(s.sold)||'EG£ 0'}</div></div>
+    <div><div class="k">Profit</div><div class="v">${eur0(s.profit)}</div></div>
+    <div><div class="k">Remain</div><div class="v ${s.rem?'due':''}">${egp(s.rem)||'EG£ 0'}${s.remE?' · '+eur0(s.remE):''}</div></div>
+   </div>
+   ${s.d1?`<p class="note">Items created ${dfmt(s.d1)} to ${dfmt(s.d2)}.</p>`:''}
+   <button class="btn" data-bshow="${b.id}">Show its items</button>
+  </div>
+  <div class="pfoot"><button class="btn warn" id="p_del">Delete batch</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
  }else{
   const c=CMAP.get(CUR.id);if(!c){closePanel();return}const a=agg(c.id);const ph=digits(c.phone);
   P.innerHTML=`<div class="phead">${backB}<div class="ttl">${esc(c.name||'(no name)')}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
   <div class="pbody">
    <div class="note" style="margin-bottom:10px">Client #${c.client_no}</div>
    <div class="sum">
-    <div><div class="k">Remain EGP from #${CUTOFF}</div><div class="v ${a.since?'due':''}">${egp(a.since)}</div></div>
-    <div><div class="k">Remain € from #${CUTOFF}</div><div class="v ${a.sinceE?'due':''}">${eur0(a.sinceE)}</div></div>
+    <div><div class="k">Remain EGP · ${esc(selName())}</div><div class="v ${a.since?'due':''}">${egp(a.since)||'EG£ 0'}</div></div>
+    <div><div class="k">Remain € · ${esc(selName())}</div><div class="v ${a.sinceE?'due':''}">${eur0(a.sinceE)}</div></div>
     <div><div class="k">Total paid</div><div class="v">${eur0(a.paid)}</div></div>
     <div><div class="k">Total profit</div><div class="v">${eur0(a.profit)}</div></div>
    </div>
@@ -189,7 +243,7 @@ function drawPanel(){
    ${fld('Address',area('address',c.address))}
    ${fld('Phone #',`<div class="withbtn">${inp('phone',c.phone,'tel')}${ph?`<a href="sms:${esc(ph)}" aria-label="Message">✉</a><a href="tel:${esc(ph)}" aria-label="Call">✆</a>`:''}</div>`)}
    ${fld('Other contacts',area('other_contacts',c.other_contacts))}
-   <div class="fld"><div class="lb">Items link (${a.orders.length})</div><div class="orders">${a.orders.map(o=>`<div class="o" data-oo="${o.id}"><span><b>#${o.order_no}</b> ${esc([o.color,o.brand,o.item].filter(Boolean).join(' '))}</span><span>${+o.remain_egp?`<span class="due">${egp(o.remain_egp)}</span>`:(+o.remain_eur?`<span class="due">${eur(o.remain_eur)}</span>`:egp(o.sold_egp))}</span></div>`).join('')||'<div class="note">No orders yet.</div>'}</div><button class="lnk" id="neworder">+ New order for this client</button></div>
+   <div class="fld"><div class="lb">Items (${a.orders.length})</div><div class="orders">${a.orders.map(o=>`<div class="o" data-oo="${o.id}"><span><b>#${o.order_no}</b> <span class="idn">${esc(bname(o))}</span> ${esc([o.color,o.brand,o.item].filter(Boolean).join(' '))}</span><span>${+o.remain_egp?`<span class="due">${egp(o.remain_egp)}</span>`:(+o.remain_eur?`<span class="due">${eur(o.remain_eur)}</span>`:egp(o.sold_egp))}</span></div>`).join('')||'<div class="note">No items yet.</div>'}</div><button class="lnk" id="neworder">+ New item for this client</button></div>
    <div class="row2">${fld('Remaining from items TOTAL',`<div class="ro">${egp(a.rem)}</div>`)}${fld('Remain € TOTAL',`<div class="ro">${eur0(a.remE)}</div>`)}</div>
    ${fld('Field 12',inp('field12',c.field12))}
   </div>
@@ -200,7 +254,7 @@ let PICK2=null;
 function clientSlot(o,key){
  const id=o[key];
  if(id){const c=CMAP.get(id);const a=agg(id);
-  return `<div class="linkcard"><div class="m" data-oc="${id}"><div class="t">${esc(c?c.name||'(no name)':'Missing client')} <span class="idn">#${c?c.client_no:''}</span></div><div class="note">${esc(c&&c.phone||'')}</div><div class="minis"><div class="mini">Total paid<b>${eur0(a.paid)}</b></div><div class="mini">Total profit<b>${eur0(a.profit)}</b></div><div class="mini">Remain from #${CUTOFF}<b>${egp(a.since)}</b></div></div></div><button class="ico" data-unlink="${key}" aria-label="Remove client">✕</button></div>`}
+  return `<div class="linkcard"><div class="m" data-oc="${id}"><div class="t">${esc(c?c.name||'(no name)':'Missing client')} <span class="idn">#${c?c.client_no:''}</span></div><div class="note">${esc(c&&c.phone||'')}</div><div class="minis"><div class="mini">Total paid<b>${eur0(a.paid)}</b></div><div class="mini">Total profit<b>${eur0(a.profit)}</b></div><div class="mini">Remain · ${esc(selName())}<b>${egp(a.since)||'EG£ 0'}</b></div></div></div><button class="ico" data-unlink="${key}" aria-label="Remove client">✕</button></div>`}
  return `<div class="pick"><input data-pick="${key}" placeholder="Search a client by name, phone, @ or #" autocomplete="off"><div class="res" hidden></div></div>`;
 }
 function pickResults(q){
@@ -212,8 +266,8 @@ function pickResults(q){
 async function saveField(table,id,patch){
  const ps=$('psave');if(ps){ps.textContent='Saving…';ps.classList.remove('err')}
  const{data,error}=await sb.from(table).update(patch).eq('id',id).select().single();
- if(error){if(ps){ps.textContent='Not saved';ps.classList.add('err')}toast(/duplicate key|unique/i.test(error.message)?'That order number is already used.':'Not saved: '+error.message,4000);drawPanel();return null}
- if(table==='bb_orders'){const i=OR.findIndex(x=>x.id===id);if(i>=0)OR[i]=data}else{const i=CL.findIndex(x=>x.id===id);if(i>=0)CL[i]=data}
+ if(error){if(ps){ps.textContent='Not saved';ps.classList.add('err')}toast(/duplicate key|unique/i.test(error.message)?(table==='bb_batches'?('start_order_no' in patch?'Another batch already starts at that item.':'Another batch has that name.'):'That item number is already used.'):'Not saved: '+error.message,4000);drawPanel();return null}
+ const arr=table==='bb_orders'?OR:table==='bb_batches'?BT:CL;const i=arr.findIndex(x=>x.id===id);if(i>=0)arr[i]=data;
  index();render();if(ps){ps.textContent='Saved';setTimeout(()=>{const p=$('psave');if(p&&p.textContent==='Saved')p.textContent=''},1500)}
  return data;
 }
@@ -228,14 +282,17 @@ function readVal(el){
 $('panel').addEventListener('change',async e=>{
  const el=e.target.closest('[data-f]');if(!el||!CUR)return;
  const f=el.dataset.f;let v=readVal(el);if(v===undefined){toast('That is not a number.');return}
- const table=CUR.kind==='o'?'bb_orders':'bb_clients',rec=(CUR.kind==='o'?OMAP:CMAP).get(CUR.id);if(!rec)return;
- if(f==='name'&&v==null)v='';
- if(f==='order_no'&&v==null){toast('An order needs a number.');el.value=rec.order_no;return}
- if(f==='created_on'&&v==null){toast('An order needs a date.');el.value=rec.created_on;return}
+ const table=CUR.kind==='o'?'bb_orders':CUR.kind==='b'?'bb_batches':'bb_clients',rec=(CUR.kind==='o'?OMAP:CUR.kind==='b'?BMAP:CMAP).get(CUR.id);if(!rec)return;
+ if(CUR.kind==='b'){if(f==='name'){v=(v||'').trim().toUpperCase();if(!v){toast('A batch needs a name.');el.value=rec.name;return}el.value=v}
+  if(f==='start_order_no'&&(v==null||v<1)){toast('A batch needs its first item number.');el.value=rec.start_order_no;return}}
+ else if(f==='name'&&v==null)v='';
+ if(f==='order_no'&&v==null){toast('An item needs a number.');el.value=rec.order_no;return}
+ if(f==='created_on'&&v==null){toast('An item needs a date.');el.value=rec.created_on;return}
  if(rec[f]===v||(rec[f]!=null&&v!=null&&String(rec[f])===String(v)))return;
  const d=await saveField(table,CUR.id,{[f]:v});
- if(d&&CUR&&CUR.kind==='o'){const a=$('apx'),ds=$('desc');if(a)a.textContent=apx(d)||'—';if(ds)ds.textContent=desc(d)||'—';if(f==='order_no')$('panel').querySelector('.ttl').textContent='Order '+d.order_no}
+ if(d&&CUR&&CUR.kind==='o'){const a=$('apx'),ds=$('desc'),ob=$('obatch');if(a)a.textContent=apx(d)||'—';if(ds)ds.textContent=desc(d)||'—';if(ob)ob.textContent=bname(d);if(f==='order_no')$('panel').querySelector('.ttl').textContent='Item '+d.order_no}
  if(d&&CUR&&CUR.kind==='c'&&f==='name')$('panel').querySelector('.ttl').textContent=d.name||'(no name)';
+ if(d&&CUR&&CUR.kind==='b')drawPanel();
 });
 $('panel').addEventListener('input',e=>{
  const p=e.target.closest('[data-pick]');if(!p)return;const box=p.nextElementSibling;const rs=pickResults(p.value);
@@ -255,16 +312,19 @@ $('panel').addEventListener('click',async e=>{
  const t=e.target;
  if(t.closest('#p_close')||t.closest('#p_done')){closePanel();return}
  if(t.closest('#p_back')){back();return}
+ const bs=t.closest('[data-bshow]');if(bs){const k=bs.dataset.bshow;closePanel();setBatch(k);setTab('items');return}
  if(t.closest('#add2')){PICK2=CUR.id;drawPanel();const i=$('panel').querySelector('[data-pick="client2_id"]');if(i)i.focus();return}
  const ul=t.closest('[data-unlink]');if(ul){const key=ul.dataset.unlink;const o=OMAP.get(CUR.id);const patch={[key]:null};if(key==='client_id'&&o.client2_id){patch.client_id=o.client2_id;patch.client2_id=null}await saveField('bb_orders',CUR.id,patch);drawPanel();return}
  const oc=t.closest('[data-oc]');if(oc){openRec('c',oc.dataset.oc,true);return}
  const oo=t.closest('[data-oo]');if(oo){openRec('o',oo.dataset.oo,true);return}
  if(t.closest('#neworder')){const o=await createOrder(CUR.id);if(o)openRec('o',o.id,true);return}
  if(t.closest('#p_del')){
-  if(CUR.kind==='o'){const o=OMAP.get(CUR.id);if(!confirm(`Delete order ${o.order_no}? This can't be undone.`))return;
+  if(CUR.kind==='o'){const o=OMAP.get(CUR.id);if(!confirm(`Delete item ${o.order_no}? This can't be undone.`))return;
    const{error}=await sb.from('bb_orders').delete().eq('id',o.id);if(error){toast('Not deleted: '+error.message,4000);return}OR=OR.filter(x=>x.id!==o.id)}
-  else{const c=CMAP.get(CUR.id),n=agg(c.id).orders.length;if(!confirm(`Delete ${c.name||'this client'}?${n?` Their ${n} order${n>1?'s':''} will stay, with no client.`:''} This can't be undone.`))return;
-   const{error}=await sb.from('bb_clients').delete().eq('id',c.id);if(error){toast('Not deleted: '+error.message,4000);return}CL=CL.filter(x=>x.id!==c.id);for(const o of OR){if(o.client_id===c.id){o.client_id=o.client2_id;o.client2_id=null}if(o.client2_id===c.id)o.client2_id=null}}
+  else if(CUR.kind==='b'){const b=BMAP.get(CUR.id),i=BT.indexOf(b),prev=i>0?BT[i-1].name:'Earlier';if(!confirm(`Delete batch ${b.name}? Its items stay and join ${prev}.`))return;
+   const{error}=await sb.from('bb_batches').delete().eq('id',b.id);if(error){toast('Not deleted: '+error.message,4000);return}BT=BT.filter(x=>x.id!==b.id)}
+  else{const c=CMAP.get(CUR.id),n=agg(c.id).orders.length;if(!confirm(`Delete ${c.name||'this client'}?${n?` Their ${n} item${n>1?'s':''} will stay, with no client.`:''} This can't be undone.`))return;
+   const{error}=await sb.from('bb_clients').delete().eq('id',c.id);if(error){toast('Not deleted: '+error.message,4000);return}CL=CL.filter(x=>x.id!==c.id);NEWC.delete(c.id);for(const o of OR){if(o.client_id===c.id){o.client_id=o.client2_id;o.client2_id=null}if(o.client2_id===c.id)o.client2_id=null}}
   index();render();toast('Deleted');if(STACK.length)back();else closePanel();return}
 });
 document.addEventListener('focusout',e=>{const p=e.target.closest&&e.target.closest('[data-pick]');if(p)setTimeout(()=>{const b=p.nextElementSibling;if(b)b.hidden=true},150)});
@@ -273,22 +333,28 @@ async function createOrder(clientId){
  const next=Math.max(0,...OR.map(o=>o.order_no))+1;
  const{data,error}=await sb.from('bb_orders').insert({order_no:next,created_on:todayISO(),client_id:clientId||null}).select().single();
  if(error){toast('Not created: '+error.message,4000);return null}
- OR.push(data);index();render();return data;
+ OR.push(data);index();if(selKey()!=='all'&&!inSel(data)){const b=OB.get(data.id);setBatch(b?b.id:'early')}else render();return data;
 }
 async function createClient(name){
  const{data,error}=await sb.from('bb_clients').insert({name:name||''}).select().single();
  if(error){toast('Not created: '+error.message,4000);return null}
- CL.push(data);index();render();return data;
+ CL.push(data);NEWC.add(data.id);index();render();return data;
 }
-$('newb').onclick=async()=>{STACK=[];if(TAB==='orders'){const o=await createOrder(null);if(o){openRec('o',o.id);const i=$('panel').querySelector('[data-f="brand"]');if(i)i.focus()}}else{const c=await createClient('');if(c){openRec('c',c.id);const i=$('panel').querySelector('[data-f="name"]');if(i)i.focus()}}};
+const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+async function createBatch(){
+ const next=Math.max(0,...OR.map(o=>o.order_no))+1,d=new Date();
+ let name=MON[d.getMonth()]+String(d.getFullYear()).slice(2),i=2;const base=name;while(BT.some(b=>b.name===name))name=base+'-'+(i++);
+ let start=next;while(BT.some(b=>b.start_order_no===start))start++;
+ const{data,error}=await sb.from('bb_batches').insert({name,start_order_no:start}).select().single();
+ if(error){toast('Not created: '+error.message,4000);return null}
+ BT.push(data);index();render();return data;
+}
+$('newb').onclick=async()=>{STACK=[];if(TAB==='batches'){const b=await createBatch();if(b){openRec('b',b.id);const i=$('panel').querySelector('[data-f="start_order_no"]');if(i)i.focus()}return}if(TAB==='items'){const o=await createOrder(null);if(o){openRec('o',o.id);const i=$('panel').querySelector('[data-f="brand"]');if(i)i.focus()}}else{const c=await createClient('');if(c){openRec('c',c.id);const i=$('panel').querySelector('[data-f="name"]');if(i)i.focus()}}};
 
 /* ---------- menu ---------- */
 function openMenu(){
- const empty=LOADED&&!CL.length&&!OR.length;
  $('menu').innerHTML=`<div class="info">Signed in as ${esc(EMAIL)}</div>
  <button id="m_refresh">Refresh</button>
- <button id="m_cutoff">Count client "Remain" from order #${CUTOFF}…</button>
- ${empty?'<button id="m_import">Import data file…</button>':''}
  <button id="m_out">Sign out</button>`;
  $('menu').classList.add('on');
 }
@@ -298,31 +364,8 @@ document.addEventListener('click',e=>{if($('menu').classList.contains('on')&&!e.
 $('menu').addEventListener('click',async e=>{
  const id=e.target.id;closeMenu();
  if(id==='m_refresh')load();
- if(id==='m_cutoff'){const v=prompt('Count the client "Remain from" amounts from which order number?',CUTOFF);if(v&&+v>0){CUTOFF=Math.round(+v);localStorage.setItem('bb.cutoff',CUTOFF);index();render();refreshPanel()}}
- if(id==='m_import')importFile();
- if(id==='m_out'){closePanel();await sb.auth.signOut({scope:'local'});EMAIL='';LOADED=false;CL=[];OR=[];showLogin()}
+ if(id==='m_out'){closePanel();await sb.auth.signOut({scope:'local'});EMAIL='';LOADED=false;CL=[];OR=[];BT=[];showLogin()}
 });
-
-/* one-time import of the merged Airtable data (only offered while both tables are empty) */
-function importFile(){
- const f=document.createElement('input');f.type='file';f.accept='.json,application/json';
- f.onchange=async()=>{
-  const file=f.files[0];if(!file)return;let d;
-  try{d=JSON.parse(await file.text())}catch(e){toast('That file is not readable.');return}
-  if(!d||!Array.isArray(d.c)||!Array.isArray(d.o)){toast('That is not the Brandbucket data file.');return}
-  if(!confirm(`Import ${d.c.length} clients and ${d.o.length} orders?`))return;
-  try{
-   status('Importing clients…');
-   for(let i=0;i<d.c.length;i+=200){const part=d.c.slice(i,i+200).map(x=>({client_no:x[0],name:x[1]||'',handle:x[2],address:x[3],phone:x[4],other_contacts:x[5],field12:x[6]}));
-    const{error}=await sb.from('bb_clients').insert(part);if(error)throw error;status(`Importing clients… ${Math.min(i+200,d.c.length)}/${d.c.length}`)}
-   const cs=await fetchAll('bb_clients','client_no');const byNo=new Map(cs.map(c=>[c.client_no,c.id]));
-   for(let i=0;i<d.o.length;i+=200){const part=d.o.slice(i,i+200).map(x=>({order_no:x[0],brand:x[1],item:x[2],color:x[3],client_id:x[4]?byNo.get(x[4]):null,client2_id:x[5]?byNo.get(x[5]):null,deposit_egp:x[6],deposit_date:x[7],paid_eur:x[8],sold_egp:x[9],profit_eur:x[10],remain_egp:x[11],remain_eur:x[12],tf_eur:x[13],pickup:x[14],shipped:!!x[15],notes:x[16],created_on:x[17],date_should_be:x[18]}));
-    const{error}=await sb.from('bb_orders').insert(part);if(error)throw error;status(`Importing orders… ${Math.min(i+200,d.o.length)}/${d.o.length}`)}
-   status('');toast('Import finished');load();
-  }catch(e){status('Import stopped: '+(e.message||e),true)}
- };
- f.click();
-}
 
 /* ---------- sign-in ---------- */
 let RECOVERY=false;
