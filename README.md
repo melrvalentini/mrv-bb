@@ -1,0 +1,17 @@
+# Brandbucket
+
+Clients and orders for Brandbucket. Replaces the Airtable base.
+
+- Plain HTML and JavaScript, hosted on GitHub Pages. No build step.
+- Data lives in Supabase, in the `bb_clients` and `bb_orders` tables. Only people listed in `bb_members` (by email) can see or change anything (row level security).
+- This repository holds only the project address and the public (publishable) key. No secret keys and no client data.
+
+## Add a person
+
+1. Supabase > Authentication > Users: add the user with their email and a password.
+2. Add their email (lower case) as a row in the `bb_members` table.
+
+## Install
+
+- iPhone (Safari): open the site, tap Share, then Add to Home Screen.
+- Mac (Safari): open the site, then File > Add to Dock.
