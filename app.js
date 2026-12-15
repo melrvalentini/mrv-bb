@@ -133,7 +133,8 @@ function render(){
  if(TAB==='batches'){renderBatches();return}
  const rs=rows(),cols=TAB==='items'?OCOLS:CCOLS(),s=SORT[TAB],shown=rs.slice(0,LIMIT);
  const where=selKey()==='all'?'':` in ${selName()}`;
- $('cnt').innerHTML=`${rs.length} ${TAB==='items'?'item':'client'}${rs.length===1?'':'s'}${Q?' found':''}${esc(where)}${Q&&selKey()!=='all'?` · <button class="lnk" data-bsel="all">Search all batches</button>`:''}`;
+ const prof=TAB==='items'&&selKey()!=='all'?` - ${eur0(rs.reduce((t,o)=>t+(+o.profit_eur||0),0))} profit`:'';
+ $('cnt').innerHTML=`${rs.length} ${TAB==='items'?'item':'client'}${rs.length===1?'':'s'}${Q?' found':''}${esc(where)}${esc(prof)}${Q&&selKey()!=='all'?` · <button class="lnk" data-bsel="all">Search all batches</button>`:''}`;
  const more=rs.length>LIMIT?`<button class="btn more" data-more="1">Show ${Math.min(300,rs.length-LIMIT)} more</button>`:'';
  $('gw').innerHTML=`<table class="grid"><thead><tr>${cols.map((c,i)=>`<th data-sort="${c[0]}" class="${c[3]||''} ${i===0?'first':''}">${esc(c[1])}${s.k===c[0]?`<span class="ar">${s.d>0?'↑':'↓'}</span>`:''}</th>`).join('')}</tr></thead><tbody>${shown.map(r=>`<tr data-open="${r.id}">${cols.map((c,i)=>`<td class="${c[3]||''} ${i===0?'first':''}">${c[2](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more}`;
  $('lw').innerHTML=shown.map(r=>TAB==='items'?orderCard(r):clientCard(r)).join('')+more;
