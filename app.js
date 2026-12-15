@@ -66,10 +66,9 @@ const odate=o=>o.date_should_be||o.created_on;
 /* ---------- list views ---------- */
 const posOf=o=>o.pos==null?+o.order_no:+o.pos;
 const MANUAL=()=>TAB==='items'&&SORT.items.k==='pos';
-const grip=()=>MANUAL()?'<span class="grip" data-grip aria-label="Drag to move" title="Drag to move">⠿</span>':'';
 const bname=o=>{const b=OB.get(o.id);return b?b.name:'Earlier'};
 const OCOLS=[
- ['order_no','Item #',o=>grip()+esc(o.order_no),'n'],
+ ['order_no','Item #',o=>esc(o.order_no),'n'],
  ['batch','Batch',o=>esc(bname(o))],
  ['brand','Brand',o=>o.brand?`<span class="chip">${esc(o.brand)}</span>`:''],
  ['item','Item',o=>esc(o.item)],
@@ -152,7 +151,7 @@ function renderBatches(){
 function orderCard(o){
  const rem=+o.remain_egp?`<div class="due">${egp(o.remain_egp)}</div>`:'',remE=+o.remain_eur?`<div class="due">${eur(o.remain_eur)}</div>`:'';
  const what=[o.color,o.brand,o.item].filter(Boolean).join(' ');
- return `<div class="card" data-open="${o.id}">${grip()}<div class="m"><div class="t">#${o.order_no} · ${esc(what||'No item')}</div><div class="s">${esc(clientsOf(o).map(cname).join(', ')||'No client')} · ${dfmt(odate(o))}</div></div><div class="r">${egp(o.sold_egp)}${rem}${remE}</div></div>`;
+ return `<div class="card" data-open="${o.id}"><div class="m"><div class="t">#${o.order_no} · ${esc(what||'No item')}</div><div class="s">${esc(clientsOf(o).map(cname).join(', ')||'No client')} · ${dfmt(odate(o))}</div></div><div class="r">${egp(o.sold_egp)}${rem}${remE}</div></div>`;
 }
 function clientCard(c){
  const a=agg(c.id);
@@ -160,7 +159,6 @@ function clientCard(c){
 }
 document.querySelector('main').addEventListener('click',e=>{
  const th=e.target.closest('[data-sort]');if(th){const k=th.dataset.sort,s=SORT[TAB];if(s.k===k)s.d=-s.d;else{s.k=k;s.d=1}render();return}
- if(e.target.closest('[data-grip]'))return;
  if(e.target.closest('[data-manual]')){SORT.items={k:'pos',d:-1};render();return}
  if(e.target.closest('[data-more]')){LIMIT+=300;render();return}
  const bo=e.target.closest('[data-bopen]');if(bo){STACK=[];openRec('b',bo.dataset.bopen);return}
@@ -410,17 +408,26 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 
-/* ---------- drag and drop to reorder items (shared order, saved in bb_orders.pos) ---------- */
-let DRAG=null;
+/* ---------- drag and drop to reorder items (shared order, saved in bb_orders.pos) ----------
+   Phone: press and hold an item, then drag. Computer: press and move the mouse. A short tap or click still opens it. */
+let DRAG=null,PEND=null,NOCLICK=0;const HOLD=350;
+const itemRow=t=>MANUAL()&&t.closest?t.closest('#gw tbody tr[data-open],#lw .card[data-open]'):null;
 document.addEventListener('pointerdown',e=>{
- const g=e.target.closest('[data-grip]');if(!g||!MANUAL()||e.button>0)return;
- const row=g.closest('[data-open]');if(!row)return;e.preventDefault();
- const box=row.parentElement,phone=row.classList.contains('card'),scroller=phone?$('main'):$('gw');
- DRAG={id:row.dataset.open,row,box,scroller,y:e.clientY,moved:false,timer:null,pid:e.pointerId};
- try{g.setPointerCapture(e.pointerId)}catch(_){}
- row.classList.add('dragging');document.body.classList.add('dragon');
- DRAG.timer=setInterval(autoScroll,16);
+ if(DRAG||e.button>0)return;const row=itemRow(e.target);if(!row)return;
+ PEND={row,x:e.clientX||0,y:e.clientY||0,pid:e.pointerId,touch:e.pointerType!=='mouse',t:null};
+ if(PEND.touch)PEND.t=setTimeout(()=>{if(PEND)startDrag()},HOLD);
 });
+function cancelPend(){if(PEND){clearTimeout(PEND.t);PEND=null}}
+function startDrag(){
+ const p=PEND;PEND=null;clearTimeout(p.t);
+ const row=p.row,phone=row.classList.contains('card');
+ DRAG={id:row.dataset.open,row,box:row.parentElement,scroller:phone?$('main'):$('gw'),y:p.y,moved:false,timer:null,pid:p.pid};
+ try{row.setPointerCapture(p.pid)}catch(_){}
+ row.classList.add('dragging');document.body.classList.add('dragon');
+ try{if(navigator.vibrate)navigator.vibrate(10)}catch(_){}
+ try{window.getSelection().removeAllRanges()}catch(_){}
+ DRAG.timer=setInterval(autoScroll,16);
+}
 function autoScroll(){if(!DRAG)return;const r=DRAG.scroller.getBoundingClientRect(),y=DRAG.y,edge=60;let d=0;
  if(y<r.top+edge)d=-Math.ceil((r.top+edge-y)/4);else if(y>r.bottom-edge)d=Math.ceil((y-(r.bottom-edge))/4);
  if(d){DRAG.scroller.scrollTop+=d;place()}}
@@ -430,9 +437,18 @@ function place(){
  if(before!==DRAG.row.nextElementSibling||(!before&&DRAG.row!==sibs[sibs.length-1]&&DRAG.row.nextElementSibling)){
   if(before)DRAG.box.insertBefore(DRAG.row,before);else{const last=sibs[sibs.length-1];last.after(DRAG.row)}DRAG.moved=true}
 }
-document.addEventListener('pointermove',e=>{if(!DRAG||e.pointerId!==DRAG.pid)return;e.preventDefault();DRAG.y=e.clientY;place()},{passive:false});
+document.addEventListener('pointermove',e=>{
+ if(PEND&&e.pointerId===PEND.pid){const dist=Math.hypot((e.clientX||0)-PEND.x,(e.clientY||0)-PEND.y);
+  if(PEND.touch){if(dist>8)cancelPend()}else if(dist>5){PEND.y=e.clientY;startDrag()}}
+ if(!DRAG||e.pointerId!==DRAG.pid)return;e.preventDefault();DRAG.y=e.clientY;place()},{passive:false});
+// while an item is held on a phone, the page must not scroll or show its long-press menu
+document.addEventListener('touchmove',e=>{if(DRAG)e.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',e=>{if(DRAG||PEND)e.preventDefault()});
+// a press that became a drag must not also open the item
+document.addEventListener('click',e=>{if(Date.now()<NOCLICK){e.stopPropagation();e.preventDefault()}},true);
 async function endDrag(e){
- if(!DRAG||(e&&e.pointerId!==DRAG.pid))return;const D=DRAG;DRAG=null;clearInterval(D.timer);
+ if(PEND&&(!e||e.pointerId===PEND.pid))cancelPend();
+ if(!DRAG||(e&&e.pointerId!==DRAG.pid))return;const D=DRAG;DRAG=null;clearInterval(D.timer);NOCLICK=Date.now()+500;
  D.row.classList.remove('dragging');document.body.classList.remove('dragon');
  if(!D.moved)return;
  const o=OMAP.get(D.id);if(!o)return;

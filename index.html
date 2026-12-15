@@ -117,10 +117,9 @@ table.grid{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13
 .refb.spin svg{animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 /* drag to reorder items */
-.grip{display:inline-flex;align-items:center;justify-content:center;width:22px;height:26px;margin:-4px 4px -4px -4px;color:#a3a8b0;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:15px;vertical-align:middle}
-.card .grip{width:30px;height:40px;margin:-8px 0 -8px -6px;font-size:18px}
 .dragging,.dragging td{background:var(--acc2)!important}
 .dragging{box-shadow:0 4px 14px rgba(0,0,0,.12);position:relative;z-index:4}
+@media (hover:none){#lw .card,#gw tbody tr{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 body.dragon{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .lnk2{color:var(--acc);background:none;border:0;padding:0;font:inherit;font-size:12px}
 .login{max-width:360px;margin:12vh auto;padding:0 20px}
@@ -183,7 +182,7 @@ body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
 // If the app fails to start (for example an old cached file), show a way out instead of a white page.
 window.addEventListener('error',function(){setTimeout(function(){var l=document.getElementById('login');if(document.body.classList.contains('out')&&l&&!l.innerHTML.trim()){l.innerHTML='<div class="login"><h1>Brandbucket</h1><p class="note">The app did not load properly.</p><button class="btn pri" onclick="location.reload()">Reload</button></div>'}},300)});
 </script>
-<script src="supabase.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="supabase.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
