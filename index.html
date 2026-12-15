@@ -179,7 +179,11 @@ body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
 <aside class="panel" id="panel" aria-label="Record"></aside>
 <div id="login"></div>
 <div class="toast" id="toast" role="status"></div>
-<script src="supabase.js"></script>
-<script src="app.js"></script>
+<script>
+// If the app fails to start (for example an old cached file), show a way out instead of a white page.
+window.addEventListener('error',function(){setTimeout(function(){var l=document.getElementById('login');if(document.body.classList.contains('out')&&l&&!l.innerHTML.trim()){l.innerHTML='<div class="login"><h1>Brandbucket</h1><p class="note">The app did not load properly.</p><button class="btn pri" onclick="location.reload()">Reload</button></div>'}},300)});
+</script>
+<script src="supabase.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
