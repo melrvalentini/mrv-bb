@@ -112,11 +112,17 @@ table.grid{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13
 .note{color:var(--mut);font-size:13px}
 .veil{position:fixed;inset:0;background:rgba(20,24,32,.18);z-index:35;display:none}
 .veil.on{display:block}
-.menu{position:fixed;top:52px;right:12px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.1);z-index:50;display:none;min-width:220px;padding:6px}
-.menu.on{display:block}
-.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:6px}
-.menu button:hover{background:var(--soft)}
-.menu .info{padding:8px 10px;font-size:12px;color:var(--mut);border-bottom:1px solid var(--line2);margin-bottom:4px}
+.refb{margin-left:auto;display:flex;align-items:center;justify-content:center;width:38px;height:36px;padding:0}
+.refb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.refb.spin svg{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* drag to reorder items */
+.grip{display:inline-flex;align-items:center;justify-content:center;width:22px;height:26px;margin:-4px 4px -4px -4px;color:#a3a8b0;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:15px;vertical-align:middle}
+.card .grip{width:30px;height:40px;margin:-8px 0 -8px -6px;font-size:18px}
+.dragging,.dragging td{background:var(--acc2)!important}
+.dragging{box-shadow:0 4px 14px rgba(0,0,0,.12);position:relative;z-index:4}
+body.dragon{cursor:grabbing;user-select:none;-webkit-user-select:none}
+.lnk2{color:var(--acc);background:none;border:0;padding:0;font:inherit;font-size:12px}
 .login{max-width:360px;margin:12vh auto;padding:0 20px}
 .login h1{font-size:24px;margin:0 0 6px}
 .login .fld input{font-size:16px}
@@ -144,7 +150,6 @@ body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
  .list{display:block;flex:none}
  .panel{width:100%;border-left:0}
  .hide-s{display:none}
- .menu{top:auto;bottom:calc(70px + env(safe-area-inset-bottom));left:12px;right:12px}
 }
 </style>
 </head>
@@ -155,8 +160,8 @@ body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
  <input id="q" class="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off">
  <span class="sp hide-s"></span>
  <span id="st" class="status hide-s"></span>
+ <button id="refb" class="ico refb" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
  <button id="newb" class="btn pri">+ New item</button>
- <button id="menub" class="ico" aria-label="Menu">⋯</button>
 </div>
 <div class="bchips" id="bchips" aria-label="Batches"></div>
 <main id="main">
@@ -172,7 +177,6 @@ body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
 </nav>
 <div class="veil" id="veil"></div>
 <aside class="panel" id="panel" aria-label="Record"></aside>
-<div class="menu" id="menu"></div>
 <div id="login"></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="supabase.js"></script>

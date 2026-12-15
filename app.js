@@ -18,7 +18,7 @@ const APX_RATE=18; // Airtable formula: Apx profit = Profit / (Sold / 18)
 
 let CL=[],OR=[],BT=[],CMAP=new Map(),OMAP=new Map(),BMAP=new Map(),AGG=new Map(),OB=new Map(),BSTAT=new Map(),NEWC=new Set();
 let TAB=localStorage.getItem('bb.tab')||'items';if(TAB==='orders')TAB='items';if(!['items','clients','batches'].includes(TAB))TAB='items';
-let Q='',SORT={items:{k:'order_no',d:-1},clients:{k:'client_no',d:-1}},LIMIT=300;
+let Q='',SORT={items:{k:'pos',d:-1},clients:{k:'client_no',d:-1}},LIMIT=300;
 let BSEL=localStorage.getItem('bb.batch')||''; // '' = newest batch, 'all', 'early' (before the first batch) or a batch id
 let EMAIL='',LOADED=false,LASTLOAD=0;
 
@@ -64,9 +64,12 @@ const desc=o=>{const a=[o.color,o.brand,o.item].filter(x=>x&&String(x).trim()).m
 const odate=o=>o.date_should_be||o.created_on;
 
 /* ---------- list views ---------- */
+const posOf=o=>o.pos==null?+o.order_no:+o.pos;
+const MANUAL=()=>TAB==='items'&&SORT.items.k==='pos';
+const grip=()=>MANUAL()?'<span class="grip" data-grip aria-label="Drag to move" title="Drag to move">⠿</span>':'';
 const bname=o=>{const b=OB.get(o.id);return b?b.name:'Earlier'};
 const OCOLS=[
- ['order_no','Item #',o=>esc(o.order_no),'n'],
+ ['order_no','Item #',o=>grip()+esc(o.order_no),'n'],
  ['batch','Batch',o=>esc(bname(o))],
  ['brand','Brand',o=>o.brand?`<span class="chip">${esc(o.brand)}</span>`:''],
  ['item','Item',o=>esc(o.item)],
@@ -103,7 +106,7 @@ const CCOLS=()=>[
  ['field12','Field 12',c=>esc(c.field12)]
 ];
 function sortVal(r,k){
- if(TAB==='items'){if(k==='batch'){const b=OB.get(r.id);return b?b.start_order_no:0}if(k==='client')return low(clientsOf(r).map(cname).join(','));if(k==='apx')return +(apx(r).replace('%',''))||-1e9;if(k==='date')return odate(r)||'';if(k==='description')return low(desc(r))}
+ if(TAB==='items'){if(k==='pos')return posOf(r);if(k==='batch'){const b=OB.get(r.id);return b?b.start_order_no:0}if(k==='client')return low(clientsOf(r).map(cname).join(','));if(k==='apx')return +(apx(r).replace('%',''))||-1e9;if(k==='date')return odate(r)||'';if(k==='description')return low(desc(r))}
  else{if(['since','sinceE','rem','paid','profit'].includes(k))return agg(r.id)[k];if(k==='items')return agg(r.id).orders.length}
  const v=r[k];if(v==null||v==='')return null;return typeof v==='string'?low(v):(typeof v==='boolean'?+v:+v);
 }
@@ -115,7 +118,7 @@ function rows(){
   else rs=rs.filter(c=>hash?String(c.client_no)===hash[1]:(low(c.name).includes(q)||low(c.handle).includes(q)||low(c.address).includes(q)||low(c.other_contacts).includes(q)||(qd.length>=4&&digits(c.phone).includes(qd))));
  }
  const s=SORT[TAB];
- return rs.slice().sort((a,b)=>{const x=sortVal(a,s.k),y=sortVal(b,s.k);if(x===y)return 0;if(x==null)return 1;if(y==null)return -1;return(x<y?-1:1)*s.d});
+ return rs.slice().sort((a,b)=>{const x=sortVal(a,s.k),y=sortVal(b,s.k);if(x===y)return TAB==='items'?b.order_no-a.order_no:0;if(x==null)return 1;if(y==null)return -1;return(x<y?-1:1)*s.d});
 }
 function chips(){
  const k=selKey(),c=(id,label,n)=>`<button class="bchip" data-bsel="${id}" aria-pressed="${k===id}">${esc(label)} <span>${n}</span></button>`;
@@ -134,7 +137,7 @@ function render(){
  const rs=rows(),cols=TAB==='items'?OCOLS:CCOLS(),s=SORT[TAB],shown=rs.slice(0,LIMIT);
  const where=selKey()==='all'?'':` in ${selName()}`;
  const prof=TAB==='items'&&selKey()!=='all'?` - ${eur0(rs.reduce((t,o)=>t+(+o.profit_eur||0),0))} profit`:'';
- $('cnt').innerHTML=`${rs.length} ${TAB==='items'?'item':'client'}${rs.length===1?'':'s'}${Q?' found':''}${esc(where)}${esc(prof)}${Q&&selKey()!=='all'?` · <button class="lnk" data-bsel="all">Search all batches</button>`:''}`;
+ $('cnt').innerHTML=`${rs.length} ${TAB==='items'?'item':'client'}${rs.length===1?'':'s'}${Q?' found':''}${esc(where)}${esc(prof)}${Q&&selKey()!=='all'?` · <button class="lnk" data-bsel="all">Search all batches</button>`:''}${TAB==='items'&&!MANUAL()?` · <button class="lnk2" data-manual="1">Back to your order</button>`:''}`;
  const more=rs.length>LIMIT?`<button class="btn more" data-more="1">Show ${Math.min(300,rs.length-LIMIT)} more</button>`:'';
  $('gw').innerHTML=`<table class="grid"><thead><tr>${cols.map((c,i)=>`<th data-sort="${c[0]}" class="${c[3]||''} ${i===0?'first':''}">${esc(c[1])}${s.k===c[0]?`<span class="ar">${s.d>0?'↑':'↓'}</span>`:''}</th>`).join('')}</tr></thead><tbody>${shown.map(r=>`<tr data-open="${r.id}">${cols.map((c,i)=>`<td class="${c[3]||''} ${i===0?'first':''}">${c[2](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more}`;
  $('lw').innerHTML=shown.map(r=>TAB==='items'?orderCard(r):clientCard(r)).join('')+more;
@@ -149,7 +152,7 @@ function renderBatches(){
 function orderCard(o){
  const rem=+o.remain_egp?`<div class="due">${egp(o.remain_egp)}</div>`:'',remE=+o.remain_eur?`<div class="due">${eur(o.remain_eur)}</div>`:'';
  const what=[o.color,o.brand,o.item].filter(Boolean).join(' ');
- return `<div class="card" data-open="${o.id}"><div class="m"><div class="t">#${o.order_no} · ${esc(what||'No item')}</div><div class="s">${esc(clientsOf(o).map(cname).join(', ')||'No client')} · ${dfmt(odate(o))}</div></div><div class="r">${egp(o.sold_egp)}${rem}${remE}</div></div>`;
+ return `<div class="card" data-open="${o.id}">${grip()}<div class="m"><div class="t">#${o.order_no} · ${esc(what||'No item')}</div><div class="s">${esc(clientsOf(o).map(cname).join(', ')||'No client')} · ${dfmt(odate(o))}</div></div><div class="r">${egp(o.sold_egp)}${rem}${remE}</div></div>`;
 }
 function clientCard(c){
  const a=agg(c.id);
@@ -157,6 +160,8 @@ function clientCard(c){
 }
 document.querySelector('main').addEventListener('click',e=>{
  const th=e.target.closest('[data-sort]');if(th){const k=th.dataset.sort,s=SORT[TAB];if(s.k===k)s.d=-s.d;else{s.k=k;s.d=1}render();return}
+ if(e.target.closest('[data-grip]'))return;
+ if(e.target.closest('[data-manual]')){SORT.items={k:'pos',d:-1};render();return}
  if(e.target.closest('[data-more]')){LIMIT+=300;render();return}
  const bo=e.target.closest('[data-bopen]');if(bo){STACK=[];openRec('b',bo.dataset.bopen);return}
  const bs=e.target.closest('[data-bshow]');if(bs){setBatch(bs.dataset.bshow);setTab('items');return}
@@ -178,7 +183,7 @@ function closePanel(){const a=document.activeElement;if(a&&a.blur)a.blur();setTi
 function back(){const a=document.activeElement;if(a&&a.blur)a.blur();setTimeout(()=>{CUR=STACK.pop()||null;if(CUR)drawPanel();else closePanel()},0)}
 function refreshPanel(){if(!CUR)return;const ok=(CUR.kind==='o'?OMAP:CUR.kind==='b'?BMAP:CMAP).has(CUR.id);if(!ok){closePanel();return}const a=document.activeElement;if(a&&$('panel').contains(a)&&/INPUT|TEXTAREA/.test(a.tagName))return;const st=$('panel').querySelector('.pbody');const y=st?st.scrollTop:0;drawPanel();const nb=$('panel').querySelector('.pbody');if(nb)nb.scrollTop=y}
 $('veil').onclick=closePanel;
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('menu').classList.contains('on'))closeMenu();else if(CUR)closePanel()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&CUR)closePanel()});
 
 const fld=(label,inner,cls)=>`<div class="fld ${cls||''}"><label>${esc(label)}</label>${inner}</div>`;
 const inp=(f,v,type,extra)=>`<input data-f="${f}" type="${type||'text'}" value="${esc(v==null?'':v)}" ${extra||''}>`;
@@ -332,7 +337,8 @@ document.addEventListener('focusout',e=>{const p=e.target.closest&&e.target.clos
 
 async function createOrder(clientId){
  const next=Math.max(0,...OR.map(o=>o.order_no))+1;
- const{data,error}=await sb.from('bb_orders').insert({order_no:next,created_on:todayISO(),client_id:clientId||null}).select().single();
+ const top=Math.max(0,...OR.map(posOf))+1;
+ const{data,error}=await sb.from('bb_orders').insert({order_no:next,pos:top,created_on:todayISO(),client_id:clientId||null}).select().single();
  if(error){toast('Not created: '+error.message,4000);return null}
  OR.push(data);index();if(selKey()!=='all'&&!inSel(data)){const b=OB.get(data.id);setBatch(b?b.id:'early')}else render();return data;
 }
@@ -352,21 +358,8 @@ async function createBatch(){
 }
 $('newb').onclick=async()=>{STACK=[];if(TAB==='batches'){const b=await createBatch();if(b){openRec('b',b.id);const i=$('panel').querySelector('[data-f="start_order_no"]');if(i)i.focus()}return}if(TAB==='items'){const o=await createOrder(null);if(o){openRec('o',o.id);const i=$('panel').querySelector('[data-f="brand"]');if(i)i.focus()}}else{const c=await createClient('');if(c){openRec('c',c.id);const i=$('panel').querySelector('[data-f="name"]');if(i)i.focus()}}};
 
-/* ---------- menu ---------- */
-function openMenu(){
- $('menu').innerHTML=`<div class="info">Signed in as ${esc(EMAIL)}</div>
- <button id="m_refresh">Refresh</button>
- <button id="m_out">Sign out</button>`;
- $('menu').classList.add('on');
-}
-function closeMenu(){$('menu').classList.remove('on')}
-$('menub').onclick=e=>{e.stopPropagation();$('menu').classList.contains('on')?closeMenu():openMenu()};
-document.addEventListener('click',e=>{if($('menu').classList.contains('on')&&!e.target.closest('#menu')&&!e.target.closest('#menub'))closeMenu()});
-$('menu').addEventListener('click',async e=>{
- const id=e.target.id;closeMenu();
- if(id==='m_refresh')load();
- if(id==='m_out'){closePanel();await sb.auth.signOut({scope:'local'});EMAIL='';LOADED=false;CL=[];OR=[];BT=[];showLogin()}
-});
+/* ---------- refresh ---------- */
+$('refb').onclick=async()=>{const b=$('refb');b.classList.add('spin');b.disabled=true;await load();b.classList.remove('spin');b.disabled=false};
 
 /* ---------- sign-in ---------- */
 let RECOVERY=false;
@@ -416,3 +409,51 @@ async function boot(){
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&LOADED&&Date.now()-LASTLOAD>60000)load(true)});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
+
+/* ---------- drag and drop to reorder items (shared order, saved in bb_orders.pos) ---------- */
+let DRAG=null;
+document.addEventListener('pointerdown',e=>{
+ const g=e.target.closest('[data-grip]');if(!g||!MANUAL()||e.button>0)return;
+ const row=g.closest('[data-open]');if(!row)return;e.preventDefault();
+ const box=row.parentElement,phone=row.classList.contains('card'),scroller=phone?$('main'):$('gw');
+ DRAG={id:row.dataset.open,row,box,scroller,y:e.clientY,moved:false,timer:null,pid:e.pointerId};
+ try{g.setPointerCapture(e.pointerId)}catch(_){}
+ row.classList.add('dragging');document.body.classList.add('dragon');
+ DRAG.timer=setInterval(autoScroll,16);
+});
+function autoScroll(){if(!DRAG)return;const r=DRAG.scroller.getBoundingClientRect(),y=DRAG.y,edge=60;let d=0;
+ if(y<r.top+edge)d=-Math.ceil((r.top+edge-y)/4);else if(y>r.bottom-edge)d=Math.ceil((y-(r.bottom-edge))/4);
+ if(d){DRAG.scroller.scrollTop+=d;place()}}
+function place(){
+ const sibs=[...DRAG.box.querySelectorAll(':scope > [data-open]')].filter(x=>x!==DRAG.row);
+ let before=null;for(const x of sibs){const r=x.getBoundingClientRect();if(DRAG.y<r.top+r.height/2){before=x;break}}
+ if(before!==DRAG.row.nextElementSibling||(!before&&DRAG.row!==sibs[sibs.length-1]&&DRAG.row.nextElementSibling)){
+  if(before)DRAG.box.insertBefore(DRAG.row,before);else{const last=sibs[sibs.length-1];last.after(DRAG.row)}DRAG.moved=true}
+}
+document.addEventListener('pointermove',e=>{if(!DRAG||e.pointerId!==DRAG.pid)return;e.preventDefault();DRAG.y=e.clientY;place()},{passive:false});
+async function endDrag(e){
+ if(!DRAG||(e&&e.pointerId!==DRAG.pid))return;const D=DRAG;DRAG=null;clearInterval(D.timer);
+ D.row.classList.remove('dragging');document.body.classList.remove('dragon');
+ if(!D.moved)return;
+ const o=OMAP.get(D.id);if(!o)return;
+ // neighbours in the full shared order (all items, newest-on-top), skipping the moved item
+ const all=OR.filter(x=>x.id!==o.id).sort((a,b)=>posOf(b)-posOf(a)||b.order_no-a.order_no);
+ const nxt=D.row.nextElementSibling&&D.row.nextElementSibling.dataset.open?OMAP.get(D.row.nextElementSibling.dataset.open):null;
+ const prv=D.row.previousElementSibling&&D.row.previousElementSibling.dataset.open?OMAP.get(D.row.previousElementSibling.dataset.open):null;
+ let above,below;
+ if(nxt){below=nxt;const i=all.indexOf(nxt);above=i>0?all[i-1]:null;if(prv&&above!==prv&&posOf(prv)>posOf(nxt))above=prv}
+ else if(prv){above=prv;const i=all.indexOf(prv);below=i<all.length-1?all[i+1]:null}
+ else return;
+ let p=above&&below?(posOf(above)+posOf(below))/2:above?posOf(above)-1:posOf(below)+1;
+ if(above&&below&&!(p<posOf(above)&&p>posOf(below))){ // no room left between them: spread every item out again
+  const ord=all.slice();const k=below?ord.indexOf(below):ord.length;ord.splice(k,0,o);const n=ord.length;
+  const ups=ord.map((x,i)=>({id:x.id,pos:n-i})).filter(u=>posOf(OMAP.get(u.id))!==u.pos);
+  for(const u of ups){const x=OMAP.get(u.id);x.pos=u.pos}
+  render();status('Saving order…');
+  for(let i=0;i<ups.length;i+=50)await Promise.all(ups.slice(i,i+50).map(u=>sb.from('bb_orders').update({pos:u.pos}).eq('id',u.id)));
+  status('');return}
+ const old=o.pos;o.pos=p;render();
+ const{error}=await sb.from('bb_orders').update({pos:p}).eq('id',o.id);
+ if(error){o.pos=old;render();toast('Order not saved: '+error.message,4000)}
+}
+document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);
