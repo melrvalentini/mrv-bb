@@ -117,6 +117,7 @@ const SCOLS=[
  ['paid_eur','Paid for one',x=>eur(x.paid_eur),'n'],
  ['total','Total paid',x=>x.paid_eur!=null?eur(sTotal(x)):'','n'],
  ['notes','Note',x=>esc(x.notes)],
+ ['location','Location',x=>esc(x.location)],
  ['created_at','Added',x=>dfmt((x.created_at||'').slice(0,10))]
 ];
 function sortVal(r,k){
@@ -127,7 +128,7 @@ function sortVal(r,k){
 }
 function rows(){
  const q=Q.trim().toLowerCase(),qd=digits(Q),hash=q.match(/^#(\d+)$/);
- if(TAB==='storage'){let rs=ST.filter(inSBrand);if(q)rs=rs.filter(x=>low(x.brand).includes(q)||low(x.kind).includes(q)||low(x.notes).includes(q));const s=SORT.storage;
+ if(TAB==='storage'){let rs=ST.filter(inSBrand);if(q)rs=rs.filter(x=>low(x.brand).includes(q)||low(x.kind).includes(q)||low(x.notes).includes(q)||low(x.location).includes(q));const s=SORT.storage;
   return rs.slice().sort((a,b)=>{const x=sortVal(a,s.k),y=sortVal(b,s.k);if(x===y)return String(b.created_at).localeCompare(String(a.created_at));if(x==null)return 1;if(y==null)return -1;return(x<y?-1:1)*s.d})}
  let rs=TAB==='items'?OR.filter(inSel):CL.filter(c=>selKey()==='all'||agg(c.id).inb>0||NEWC.has(c.id));
  if(q){
@@ -173,7 +174,7 @@ function renderStorage(){
  $('lw').innerHTML=shown.map(storageCard).join('')+(rs.length?'':'<div class="note" style="padding:14px">Nothing in storage yet. Tap + Add to storage.</div>')+more;
 }
 function storageCard(x){
- return `<div class="card" data-open="${x.id}"><div class="m"><div class="t">${esc(sName(x))}</div><div class="s">${esc(x.notes||'No note')}</div></div><div class="r"><b>×${esc(x.qty)}</b>${x.paid_eur!=null?`<div class="note">${eur(sTotal(x))}</div>`:''}</div></div>`;
+ return `<div class="card" data-open="${x.id}"><div class="m"><div class="t">${esc(sName(x))}</div><div class="s">${esc(x.notes||'No note')}</div>${x.location?`<div class="s">Location: ${esc(x.location)}</div>`:''}</div><div class="r"><b>×${esc(x.qty)}</b>${x.paid_eur!=null?`<div class="note">${eur(sTotal(x))}</div>`:''}</div></div>`;
 }
 function renderBatches(){
  $('cnt').textContent=`${BT.length} batch${BT.length===1?'':'es'} · a batch starts at its first item and ends at the item before the next batch`;
@@ -259,8 +260,9 @@ function drawPanel(){
    <div class="fld"><label>In storage</label><div class="qty"><button class="btn" data-qty="-1" aria-label="One less">−</button>${inp('qty',x.qty,'number','inputmode="numeric" min="0"')}<button class="btn" data-qty="1" aria-label="One more">+</button></div></div>
    <div class="row2">${fld('Paid for one (€)',numInp('paid_eur',x.paid_eur))}${fld('Total paid',`<div class="ro" id="stot">${x.paid_eur!=null?eur(sTotal(x)):'—'}</div>`)}</div>
    ${fld('Note',area('notes',x.notes))}
+   ${fld('Location',inp('location',x.location,'text','list="dl_sloc" autocomplete="off" placeholder="Where it is kept"'))}
    <p class="note">Added ${dfmt((x.created_at||'').slice(0,10))}. Storage is not linked to items or clients.</p>
-   ${sdatalist('dl_sbrand','brand','brand')}${sdatalist('dl_skind','item','kind')}
+   ${sdatalist('dl_sbrand','brand','brand')}${sdatalist('dl_skind','item','kind')}${sdatalist('dl_sloc','~','location')}
   </div>
   <div class="pfoot"><button class="btn warn" id="p_del">Delete from storage</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
  }else if(CUR.kind==='b'){
