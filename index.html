@@ -132,6 +132,23 @@ body.dragon{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .lerr{color:var(--warn);min-height:20px;margin-top:10px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d1f23;color:#fff;padding:9px 14px;border-radius:8px;font-size:13px;z-index:60;display:none}
 .toast.on{display:block}
+#boot{display:none}
+body.out.boot #boot{display:block}
+#boot .bt{display:flex;justify-content:space-between;padding:16px 14px;border-bottom:1px solid var(--line)}
+/* press and hold to delete */
+button[data-hold]{position:relative;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+button[data-hold].holding::after{content:attr(data-hold);content:attr(data-hold) / "";position:absolute;inset:-1px;display:grid;place-items:center;border-radius:inherit;background:#d32f2f;color:#fff;clip-path:inset(0 calc(100% - var(--hold,0)*100%) 0 0);pointer-events:none}
+body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!important}
+#holdtip{position:fixed;left:0;top:0;z-index:95;max-width:min(300px,calc(100vw - 16px));padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.35;color:#fff;background:#33312f linear-gradient(#d32f2f,#d32f2f) no-repeat 0 0/calc(var(--hold,0)*100%) 100%;box-shadow:0 4px 16px rgba(0,0,0,.35);pointer-events:none;visibility:hidden}
+#holdtip.on{visibility:visible}
+/* grey shapes while data is loading */
+.skel{animation:skp 1.3s ease-in-out infinite alternate}
+.sk{display:inline-block;height:12px;border-radius:6px;background:#e6e8ec;vertical-align:middle;max-width:100%}
+@keyframes skp{to{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.skel{animation:none}}
+.sk.pill{height:34px;border-radius:999px}
+.grid .skr td{cursor:default;height:34px}
+.card.skr{cursor:default;min-height:62px}
 body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
 @media (max-width:760px){
  .top{flex-wrap:wrap;gap:8px}
@@ -181,12 +198,18 @@ body.out .top,body.out main,body.out .bchips,body.out .nav{display:none}
 <div class="veil" id="veil"></div>
 <aside class="panel" id="panel" aria-label="Record"></aside>
 <div id="login"></div>
+<div id="boot" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status"></div>
 <script>
+// Already signed in on this device: show grey shapes while the app itself is loading.
+(function(){try{if(!localStorage.getItem('bb.auth'))return}catch(e){return}
+ var r='',i;for(i=0;i<9;i++)r+='<div class="card skr"><div class="m"><span class="sk" style="width:'+(45+i*17%35)+'%"></span><br><span class="sk" style="width:'+(25+i*13%25)+'%;height:10px;margin-top:9px"></span></div><span class="sk" style="width:64px"></span></div>';
+ document.getElementById('boot').innerHTML='<div class="skel"><div class="bt"><span class="sk" style="width:130px;height:20px"></span><span class="sk" style="width:90px;height:20px"></span></div>'+r+'</div>';
+ document.body.classList.add('boot')})();
 // If the app fails to start (for example an old cached file), show a way out instead of a white page.
-window.addEventListener('error',function(){setTimeout(function(){var l=document.getElementById('login');if(document.body.classList.contains('out')&&l&&!l.innerHTML.trim()){l.innerHTML='<div class="login"><h1>Brandbucket</h1><p class="note">The app did not load properly.</p><button class="btn pri" onclick="location.reload()">Reload</button></div>'}},300)});
+window.addEventListener('error',function(){setTimeout(function(){document.body.classList.remove('boot');var l=document.getElementById('login');if(document.body.classList.contains('out')&&l&&!l.innerHTML.trim()){l.innerHTML='<div class="login"><h1>Brandbucket</h1><p class="note">The app did not load properly.</p><button class="btn pri" onclick="location.reload()">Reload</button></div>'}},300)});
 </script>
 <script src="supabase.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // Caches only the app's own files so it opens fast. Data always comes from the server.
-const CACHE='bb-v8';
-const SHELL=['./','index.html','app.js?v=8','supabase.js?v=8','manifest.webmanifest','icons/icon-192.png','icons/favicon.png','icons/apple-touch-icon.png'];
+const CACHE='bb-v9';
+const SHELL=['./','index.html','app.js?v=9','supabase.js?v=8','manifest.webmanifest','icons/icon-192.png','icons/favicon.png','icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('bb-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{

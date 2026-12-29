@@ -21,7 +21,7 @@ let TAB=localStorage.getItem('bb.tab')||'items';if(TAB==='orders')TAB='items';if
 let Q='',SORT={items:{k:'pos',d:-1},clients:{k:'client_no',d:-1},storage:{k:'created_at',d:-1}},LIMIT=300;
 let SBRAND=localStorage.getItem('bb.sbrand')||'all'; // storage brand filter: 'all', '~none' or a brand
 let BSEL=localStorage.getItem('bb.batch')||''; // '' = newest batch, 'all', 'early' (before the first batch) or a batch id
-let EMAIL='',LOADED=false,LASTLOAD=0;
+let EMAIL='',LOADED=false,LASTLOAD=0,LERR='';
 
 function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),ms||2600)}
 function status(m,err){const s=$('st');s.textContent=m||'';s.classList.toggle('err',!!err)}
@@ -34,9 +34,10 @@ async function fetchAll(table,order){
  return out;
 }
 async function load(quiet){
+ if(LERR){LERR='';render()}
  if(!quiet)status('Loading…');
  try{const[c,o,b,st]=await Promise.all([fetchAll('bb_clients','client_no'),fetchAll('bb_orders','order_no'),fetchAll('bb_batches','start_order_no'),fetchAll('bb_storage','created_at')]);CL=c;OR=o;BT=b;ST=st;index();LOADED=true;LASTLOAD=Date.now();status('');render();refreshPanel()}
- catch(e){status('Could not load: '+(e.message||e),true)}
+ catch(e){status('Could not load: '+(e.message||e),true);if(!LOADED){LERR=navigator.onLine?'Could not load.':'You are offline.';render()}}
 }
 /* batches: a batch holds its first item and every newer item, up to the item before the next batch starts */
 const batchOf=no=>{let b=null;for(const x of BT){if(x.start_order_no<=no)b=x;else break}return b};
@@ -149,11 +150,25 @@ function chips(){
  if(bstat('early').n)h+=c('early','Earlier',bstat('early').n);
  return h;
 }
+/* grey shapes, only until the first load is in (or a message if it failed) */
+function skeleton(){
+ const bar=(w,h)=>`<span class="sk" style="width:${w}${h?`;height:${h}px`:''}"></span>`,pc=(i,a,b)=>a+(i*37)%b+'%';
+ if(LERR){const m=`<div class="note" style="padding:14px"><p>${esc(LERR)}</p><button class="btn" data-retry="1">Try again</button></div>`;
+  $('bchips').innerHTML='';$('cnt').innerHTML='';$('gw').innerHTML=$('lw').innerHTML=TAB==='batches'?'':m;$('bw').innerHTML=TAB==='batches'?m:'';return}
+ $('bchips').innerHTML=`<div class="skel" style="display:flex;gap:8px" aria-hidden="true">${[74,92,86,96,84].map(w=>`<span class="sk pill" style="width:${w}px"></span>`).join('')}</div>`;
+ $('cnt').innerHTML=`<span class="skel" role="status" aria-label="Loading">${bar('170px')}</span>`;
+ const cards=`<div class="skel" aria-hidden="true">${Array.from({length:10},(_,i)=>`<div class="card skr"><div class="m">${bar(pc(i,42,36))}<br><span class="sk" style="width:${pc(i,24,26)};height:10px;margin-top:9px"></span></div>${bar('64px')}</div>`).join('')}</div>`;
+ if(TAB==='batches'){$('gw').innerHTML=$('lw').innerHTML='';$('bw').innerHTML=cards;return}
+ const cols=TAB==='items'?OCOLS:TAB==='storage'?SCOLS:CCOLS();
+ $('gw').innerHTML=`<table class="grid" aria-hidden="true"><thead><tr>${cols.map((c,i)=>`<th class="${c[3]||''} ${i===0?'first':''}">${esc(c[1])}</th>`).join('')}</tr></thead><tbody class="skel">${Array.from({length:16},(_,r)=>`<tr class="skr">${cols.map((c,i)=>`<td class="${c[3]||''}">${bar(36+(r*23+i*31)%44+'px')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+ $('lw').innerHTML=cards;$('bw').innerHTML='';
+}
 function render(){
  for(const t of ['items','clients','storage','batches'])for(const el of document.querySelectorAll(`[data-tab="${t}"]`)){el.classList.toggle('on',TAB===t);el.setAttribute('aria-selected',TAB===t)}
  document.body.dataset.tab=TAB;
  $('newb').textContent=TAB==='items'?'+ New item':TAB==='clients'?'+ New client':TAB==='storage'?'+ Add to storage':'+ New batch';
- if(!LOADED)return;
+ $('newb').disabled=!LOADED;$('main').setAttribute('aria-busy',!LOADED&&!LERR);
+ if(!LOADED){skeleton();return}
  $('bchips').innerHTML=chips();
  if(TAB==='batches'){renderBatches();return}
  if(TAB==='storage'){renderStorage();return}
@@ -195,6 +210,7 @@ function clientCard(c){
 document.querySelector('main').addEventListener('click',e=>{
  const th=e.target.closest('[data-sort]');if(th){const k=th.dataset.sort,s=SORT[TAB];if(s.k===k)s.d=-s.d;else{s.k=k;s.d=1}render();return}
  if(e.target.closest('[data-manual]')){SORT.items={k:'pos',d:-1};render();return}
+ if(e.target.closest('[data-retry]')){load();return}
  if(e.target.closest('[data-more]')){LIMIT+=300;render();return}
  const bo=e.target.closest('[data-bopen]');if(bo){STACK=[];openRec('b',bo.dataset.bopen);return}
  const bs=e.target.closest('[data-bshow]');if(bs){setBatch(bs.dataset.bshow);setTab('items');return}
@@ -250,7 +266,7 @@ function drawPanel(){
    <div class="row2">${fld('Created on',inp('created_on',o.created_on,'date'))}${fld('Date should be',inp('date_should_be',o.date_should_be,'date'))}</div>
    ${datalist('dl_brand','brand')}${datalist('dl_color','color')}${datalist('dl_pickup','pickup')}
   </div>
-  <div class="pfoot"><button class="btn warn" id="p_del">Delete item</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
+  <div class="pfoot"><button class="btn warn" id="p_del" data-hold="Delete item" data-holdnote="This can't be undone.">Delete item</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
  }else if(CUR.kind==='s'){
   const x=SMAP.get(CUR.id);if(!x){closePanel();return}
   P.innerHTML=`<div class="phead">${backB}<div class="ttl">${esc(sName(x))}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
@@ -264,7 +280,7 @@ function drawPanel(){
    <p class="note">Added ${dfmt((x.created_at||'').slice(0,10))}. Storage is not linked to items or clients.</p>
    ${sdatalist('dl_sbrand','brand','brand')}${sdatalist('dl_skind','item','kind')}${sdatalist('dl_sloc','~','location')}
   </div>
-  <div class="pfoot"><button class="btn warn" id="p_del">Delete from storage</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
+  <div class="pfoot"><button class="btn warn" id="p_del" data-hold="Delete from storage" data-holdnote="This can't be undone.">Delete from storage</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
  }else if(CUR.kind==='b'){
   const b=BMAP.get(CUR.id);if(!b){closePanel();return}const s=bstat(b.id),z=endOf(b);
   P.innerHTML=`<div class="phead">${backB}<div class="ttl">Batch ${esc(b.name)}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
@@ -281,7 +297,7 @@ function drawPanel(){
    ${s.d1?`<p class="note">Items created ${dfmt(s.d1)} to ${dfmt(s.d2)}.</p>`:''}
    <button class="btn" data-bshow="${b.id}">Show its items</button>
   </div>
-  <div class="pfoot"><button class="btn warn" id="p_del">Delete batch</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
+  <div class="pfoot"><button class="btn warn" id="p_del" data-hold="Delete batch" data-holdnote="Its items stay and join ${esc(BT.indexOf(b)>0?BT[BT.indexOf(b)-1].name:'Earlier')}.">Delete batch</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
  }else{
   const c=CMAP.get(CUR.id);if(!c){closePanel();return}const a=agg(c.id);const ph=digits(c.phone);
   P.innerHTML=`<div class="phead">${backB}<div class="ttl">${esc(c.name||'(no name)')}</div><span class="status" id="psave"></span><button class="ico" id="p_close" aria-label="Close">✕</button></div>
@@ -302,7 +318,7 @@ function drawPanel(){
    <div class="row2">${fld('Remaining from items TOTAL',`<div class="ro">${egp(a.rem)}</div>`)}${fld('Remain € TOTAL',`<div class="ro">${eur0(a.remE)}</div>`)}</div>
    ${fld('Field 12',inp('field12',c.field12))}
   </div>
-  <div class="pfoot"><button class="btn warn" id="p_del">Delete client</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
+  <div class="pfoot"><button class="btn warn" id="p_del" data-hold="Delete client" data-holdnote="${a.orders.length?`The ${a.orders.length} item${a.orders.length>1?'s':''} will stay, with no client. `:''}This can't be undone.">Delete client</button><span class="sp"></span><button class="btn" id="p_done">Done</button></div>`;
  }
 }
 let PICK2=null;
@@ -376,15 +392,17 @@ $('panel').addEventListener('click',async e=>{
  const oo=t.closest('[data-oo]');if(oo){openRec('o',oo.dataset.oo,true);return}
  const qb=t.closest('[data-qty]');if(qb&&CUR&&CUR.kind==='s'){const x=SMAP.get(CUR.id),n=Math.max(0,(+x.qty||0)+(+qb.dataset.qty));if(n===x.qty)return;const i=$('panel').querySelector('[data-f="qty"]');if(i)i.value=n;const d=await saveField('bb_storage',CUR.id,{qty:n});if(d){const tt=$('stot');if(tt)tt.textContent=d.paid_eur!=null?eur(sTotal(d)):'—'}return}
  if(t.closest('#neworder')){const o=await createOrder(CUR.id);if(o)openRec('o',o.id,true);return}
- if(t.closest('#p_del')){
-  if(CUR.kind==='o'){const o=OMAP.get(CUR.id);if(!confirm(`Delete item ${o.order_no}? This can't be undone.`))return;
-   const{error}=await sb.from('bb_orders').delete().eq('id',o.id);if(error){toast('Not deleted: '+error.message,4000);return}OR=OR.filter(x=>x.id!==o.id)}
-  else if(CUR.kind==='s'){const x=SMAP.get(CUR.id);if(!confirm(`Delete ${sName(x)} from storage? This can't be undone.`))return;
-   const{error}=await sb.from('bb_storage').delete().eq('id',x.id);if(error){toast('Not deleted: '+error.message,4000);return}ST=ST.filter(y=>y.id!==x.id)}
-  else if(CUR.kind==='b'){const b=BMAP.get(CUR.id),i=BT.indexOf(b),prev=i>0?BT[i-1].name:'Earlier';if(!confirm(`Delete batch ${b.name}? Its items stay and join ${prev}.`))return;
-   const{error}=await sb.from('bb_batches').delete().eq('id',b.id);if(error){toast('Not deleted: '+error.message,4000);return}BT=BT.filter(x=>x.id!==b.id)}
-  else{const c=CMAP.get(CUR.id),n=agg(c.id).orders.length;if(!confirm(`Delete ${c.name||'this client'}?${n?` Their ${n} item${n>1?'s':''} will stay, with no client.`:''} This can't be undone.`))return;
-   const{error}=await sb.from('bb_clients').delete().eq('id',c.id);if(error){toast('Not deleted: '+error.message,4000);return}CL=CL.filter(x=>x.id!==c.id);NEWC.delete(c.id);for(const o of OR){if(o.client_id===c.id){o.client_id=o.client2_id;o.client2_id=null}if(o.client2_id===c.id)o.client2_id=null}}
+ const db=t.closest('#p_del');if(db){
+  // the button only gets here after a full press and hold
+  const no=error=>{db.disabled=false;toast('Not deleted: '+error.message,4000)};db.disabled=true;
+  if(CUR.kind==='o'){const o=OMAP.get(CUR.id);
+   const{error}=await sb.from('bb_orders').delete().eq('id',o.id);if(error){no(error);return}OR=OR.filter(x=>x.id!==o.id)}
+  else if(CUR.kind==='s'){const x=SMAP.get(CUR.id);
+   const{error}=await sb.from('bb_storage').delete().eq('id',x.id);if(error){no(error);return}ST=ST.filter(y=>y.id!==x.id)}
+  else if(CUR.kind==='b'){const b=BMAP.get(CUR.id);
+   const{error}=await sb.from('bb_batches').delete().eq('id',b.id);if(error){no(error);return}BT=BT.filter(x=>x.id!==b.id)}
+  else{const c=CMAP.get(CUR.id);
+   const{error}=await sb.from('bb_clients').delete().eq('id',c.id);if(error){no(error);return}CL=CL.filter(x=>x.id!==c.id);NEWC.delete(c.id);for(const o of OR){if(o.client_id===c.id){o.client_id=o.client2_id;o.client2_id=null}if(o.client2_id===c.id)o.client2_id=null}}
   index();render();toast('Deleted');if(STACK.length)back();else closePanel();return}
 });
 document.addEventListener('focusout',e=>{const p=e.target.closest&&e.target.closest('[data-pick]');if(p)setTimeout(()=>{const b=p.nextElementSibling;if(b)b.hidden=true},150)});
@@ -418,13 +436,56 @@ async function createBatch(){
 }
 $('newb').onclick=async()=>{STACK=[];if(TAB==='storage'){const x=await createStorage();if(x){openRec('s',x.id);const i=$('panel').querySelector(x.brand?'[data-f="kind"]':'[data-f="brand"]');if(i)i.focus()}return}if(TAB==='batches'){const b=await createBatch();if(b){openRec('b',b.id);const i=$('panel').querySelector('[data-f="start_order_no"]');if(i)i.focus()}return}if(TAB==='items'){const o=await createOrder(null);if(o){openRec('o',o.id);const i=$('panel').querySelector('[data-f="brand"]');if(i)i.focus()}}else{const c=await createClient('');if(c){openRec('c',c.id);const i=$('panel').querySelector('[data-f="name"]');if(i)i.focus()}}};
 
+/* ---------- press and hold to delete ----------
+   Any button with data-hold="its label" fills with red while it is pressed (finger, mouse, Enter or Space)
+   and only then gets its click. Letting go early, sliding off or scrolling cancels it. data-holdnote adds a line to the tip. */
+(()=>{
+ const MS=900;let H=null,go=false,eat=false,eatKey='',tipT=0;
+ const tip=document.createElement('div');tip.id='holdtip';tip.setAttribute('role','status');document.body.appendChild(tip);
+ const btn=e=>e.target&&e.target.closest?e.target.closest('button[data-hold]'):null;
+ const hush=()=>{clearTimeout(tipT);tip.classList.remove('on')};
+ function say(el,msg,ms){
+  tip.textContent=msg;tip.classList.add('on');const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';tip.style.top=(r.top-h-12>8?r.top-h-12:r.bottom+12)+'px';
+  clearTimeout(tipT);if(ms)tipT=setTimeout(hush,ms)}
+ const paint=(el,p)=>{el.style.setProperty('--hold',p);tip.style.setProperty('--hold',p)};
+ function start(el,by){
+  H={el,by,t0:performance.now()};el.classList.add('holding');document.body.classList.add('holdon');paint(el,0);
+  say(el,'Keep holding to delete'+(el.dataset.holdnote?'. '+el.dataset.holdnote:''));requestAnimationFrame(step)}
+ function stop(){if(!H)return;const el=H.el;H=null;el.classList.remove('holding');document.body.classList.remove('holdon');paint(el,0);hush()}
+ // on a busy device the last frame can be late: go by the time held
+ function release(){if(H.el.isConnected&&!H.el.disabled&&performance.now()-H.t0>=MS){done();return}const el=H.el;stop();say(el,'Press and hold to delete',1800)}
+ function step(){
+  if(!H)return;if(!H.el.isConnected||H.el.disabled){stop();return}
+  const p=Math.min(1,(performance.now()-H.t0)/MS);paint(H.el,p);if(p<1)requestAnimationFrame(step);else done()}
+ function done(){
+  const{el,by}=H;stop();if(typeof by==='string')eatKey=by;else eat=true;
+  try{if(navigator.vibrate)navigator.vibrate(12)}catch(_){}
+  go=true;try{el.click()}finally{go=false}}
+ const on=(t,f)=>window.addEventListener(t,f,true);
+ on('pointerdown',e=>{eat=false;const el=btn(e);if(!el||el.disabled||H||e.button>0||e.isPrimary===false)return;start(el,e.pointerId)});
+ on('pointermove',e=>{if(!H||e.pointerId!==H.by)return;const r=H.el.getBoundingClientRect(),s=14;if(e.clientX<r.left-s||e.clientX>r.right+s||e.clientY<r.top-s||e.clientY>r.bottom+s)stop()});
+ on('pointerup',e=>{if(H&&e.pointerId===H.by)release();if(eat)setTimeout(()=>{eat=false},400)});
+ on('pointercancel',e=>{if(H&&e.pointerId===H.by)stop()});
+ on('keydown',e=>{
+  if(eatKey&&e.repeat&&e.key===eatKey){e.preventDefault();e.stopPropagation();return}
+  if(H&&e.key==='Escape'){stop();e.stopPropagation();return}
+  const el=btn(e);if(!el||(e.key!=='Enter'&&e.key!==' '))return;
+  e.preventDefault();e.stopPropagation();if(!H&&!e.repeat&&!el.disabled)start(el,e.key)});
+ on('keyup',e=>{if(H&&H.by===e.key){e.preventDefault();release()}if(e.key===eatKey)eatKey=''});
+ // a plain click never deletes, and letting go after a delete never presses what is now underneath
+ on('click',e=>{if(go)return;const el=btn(e);if(!eat&&!el)return;e.preventDefault();e.stopImmediatePropagation();if(eat)eat=false;else if(!tip.classList.contains('on'))say(el,'Press and hold to delete',1800)});
+ on('contextmenu',e=>{if(H||btn(e))e.preventDefault()});
+ window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);
+})();
+
 /* ---------- refresh ---------- */
 $('refb').onclick=async()=>{const b=$('refb');b.classList.add('spin');b.disabled=true;await load();b.classList.remove('spin');b.disabled=false};
 
 /* ---------- sign-in ---------- */
 let RECOVERY=false;
 function showLogin(msg,mode){
- document.body.classList.add('out');
+ document.body.classList.add('out');document.body.classList.remove('boot');
  mode=mode||(RECOVERY?'newpw':'signin');
  const em=localStorage.getItem('bb.email')||'';
  let body='';
@@ -455,6 +516,7 @@ async function signedIn(s){
  if(RECOVERY){showLogin('','newpw');return}
  EMAIL=s.user.email||'';
  if(location.hash.includes('access_token'))history.replaceState(null,'',location.pathname);
+ if(!LOADED){$('login').innerHTML='';document.body.classList.remove('out');render()}
  const{data,error}=await sb.rpc('bb_is_member');
  if(error){showLogin('Could not check access: '+error.message);return}
  if(!data){showLogin('','refused');return}
